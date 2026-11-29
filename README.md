@@ -334,7 +334,6 @@ sequenceDiagram
 | Pedidos: no puede superar el stock (`409`); el cliente ve solo los suyos | ✅ | ✅ | ✅ |
 | Pedidos del frontend (checkout, mis pedidos y panel) conectados a la API | ✅ | ✅ | ✅ |
 | Sesión del frontend: persiste al recargar y se cierra con `401` | ✅ | ✅ | ✅ |
-| Categorías, stock crítico, reportes y perfil en la API (examen transversal) | ⬜ | ⬜ | ⬜ |
 
 ✅ Hecho · 🟨 En avance · ⬜ Pendiente
 
