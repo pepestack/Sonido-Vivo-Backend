@@ -33,12 +33,16 @@ CREATE TABLE IF NOT EXISTS categorias (
   creado_en TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Solo se cargan si la tabla está vacía: al volver a aplicar el esquema
+-- no reaparecen las categorías iniciales que se hayan renombrado.
 INSERT INTO categorias (nombre)
-VALUES
+SELECT iniciales.nombre
+FROM (VALUES
   ('Guitarras Acústicas'), ('Guitarras Eléctricas'), ('Bajos Eléctricos'),
   ('Baterías'), ('Teclados y Pianos'), ('Amplificadores'), ('Micrófonos'),
   ('Pedales de Efectos'), ('Accesorios'), ('Estudio y Grabación')
-ON CONFLICT (nombre) DO NOTHING;
+) AS iniciales (nombre)
+WHERE NOT EXISTS (SELECT 1 FROM categorias);
 
 -- Catálogo de productos. Precios en pesos chilenos (enteros, sin decimales).
 -- "codigo" es el código del catálogo (ej. GA001). Datos iniciales en catalogo.sql.

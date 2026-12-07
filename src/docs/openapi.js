@@ -85,6 +85,23 @@ const errorProducto409 = error("Código repetido", {
   detalles: { codigo: "Código repetido" },
 });
 
+const parametroIdCategoria = {
+  ...parametroId,
+  description: "Id numérico de la categoría",
+};
+const ejemploCategoria = { nombre: "Instrumentos de Viento" };
+const errorCategoria400 = error("Id o nombre inválido", {
+  error: "Revisa los datos de la categoría",
+  detalles: { nombre: "Nombre requerido (máx. 50)" },
+});
+const errorCategoria404 = error("Categoría no encontrada o eliminada", {
+  error: "Categoría no encontrada",
+});
+const errorCategoria409 = error("Nombre repetido (sin distinguir tildes ni mayúsculas)", {
+  error: "Ya existe una categoría con ese nombre",
+  detalles: { nombre: "Ya existe una categoría con ese nombre" },
+});
+
 const parametroIdPedido = {
   ...parametroId,
   description: "Id numérico del pedido",
@@ -142,6 +159,12 @@ module.exports = {
       description:
         "Catálogo de instrumentos, equipos y accesorios. Leer es público; " +
         "Administrador y Vendedor crean y editan; solo el Administrador elimina.",
+    },
+    {
+      name: "Categorías",
+      description:
+        "Categorías del catálogo. Leer es público; Administrador y Vendedor crean y editan; " +
+        "solo el Administrador elimina.",
     },
     {
       name: "Pedidos",
@@ -372,6 +395,74 @@ module.exports = {
         },
       },
     },
+    "/api/v1/categorias": {
+      get: {
+        tags: ["Categorías"],
+        summary: "Lista las categorías activas",
+        responses: {
+          200: ok("Listado de categorías", { type: "array", items: ref("Categoria") }),
+        },
+      },
+      post: {
+        tags: ["Categorías"],
+        summary: "Crea una categoría",
+        description:
+          "Si el nombre pertenece a una categoría eliminada, la reactiva (mismo id). " +
+          "Si pertenece a una activa responde 409. No distingue tildes ni mayúsculas.",
+        security: [{ bearerAuth: [] }],
+        requestBody: json(ref("CategoriaEntrada"), ejemploCategoria),
+        responses: {
+          201: ok("Categoría creada", ref("Categoria")),
+          400: errorCategoria400,
+          401: respuestas[401],
+          403: respuestas[403],
+          409: errorCategoria409,
+        },
+      },
+    },
+    "/api/v1/categorias/{id}": {
+      parameters: [parametroIdCategoria],
+      get: {
+        tags: ["Categorías"],
+        summary: "Obtiene una categoría por su id",
+        responses: {
+          200: ok("Categoría encontrada", ref("Categoria")),
+          400: error("Id inválido", { error: "Id inválido" }),
+          404: errorCategoria404,
+        },
+      },
+      put: {
+        tags: ["Categorías"],
+        summary: "Cambia el nombre de una categoría",
+        description: "Los productos siguen en la categoría, porque apuntan a su id y no a su nombre.",
+        security: [{ bearerAuth: [] }],
+        requestBody: json(ref("CategoriaEntrada"), ejemploCategoria),
+        responses: {
+          200: ok("Categoría actualizada", ref("Categoria")),
+          400: errorCategoria400,
+          401: respuestas[401],
+          403: respuestas[403],
+          404: errorCategoria404,
+          409: errorCategoria409,
+        },
+      },
+      delete: {
+        tags: ["Categorías"],
+        summary: "Elimina una categoría sin productos (eliminación lógica)",
+        description: "Solo Administrador. Si la categoría tiene productos activos responde 409.",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          204: { description: "Categoría desactivada" },
+          400: error("Id inválido", { error: "Id inválido" }),
+          401: respuestas[401],
+          403: respuestas[403],
+          404: errorCategoria404,
+          409: error("La categoría tiene productos activos", {
+            error: "No se puede eliminar una categoría con productos",
+          }),
+        },
+      },
+    },
     "/api/v1/pedidos": {
       post: {
         tags: ["Pedidos"],
@@ -597,6 +688,15 @@ module.exports = {
     },
     schemas: {
       Rol: { type: "string", enum: ["Administrador", "Vendedor", "Cliente"] },
+      CategoriaEntrada: {
+        type: "object",
+        required: ["nombre"],
+        properties: { nombre: { type: "string", minLength: 1, maxLength: 50 } },
+      },
+      Categoria: {
+        type: "object",
+        properties: { id: { type: "integer" }, nombre: { type: "string" } },
+      },
       ProductoEntrada: {
         type: "object",
         required: ["codigo", "nombre", "marca", "modelo", "categoria", "precio", "stock"],
