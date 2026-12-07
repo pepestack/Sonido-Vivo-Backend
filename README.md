@@ -26,6 +26,7 @@
 - Sebastian Navarro (seba.navarro@duocuc.cl)
 - Sebastian Apablaza (se.apablazap@duocuc.cl)
 ## Tabla de Contenidos
+- [Direcciones públicas](#direcciones-públicas)
 - [Estructura del proyecto](#estructura-del-proyecto)
 - [Decisiones técnicas](#decisiones-técnicas)
 - [Diseño de datos](#diseño-de-datos)
@@ -40,6 +41,14 @@
 - [KaijuApp](#kaijuapp-dsy1105)
 - [Documentación (Swagger)](#documentación-swagger)
 - [Bitácora](#bitácora)
+## Direcciones públicas
+
+| Recurso | Dirección |
+|---|---|
+| API | `https://<url-id>.lambda-url.<region>.on.aws/api/v1` |
+| Swagger UI | `https://<url-id>.lambda-url.<region>.on.aws/api-docs` |
+| Página web (frontend) | `http://<ip-publica-ec2>` |
+
 ## Estructura del proyecto
  
 El sistema sigue una **arquitectura en capas** (rutas → controladores → servicios → repositorios), que separa la capa HTTP, la lógica de negocio y el acceso a datos para facilitar el mantenimiento y escalamiento del proyecto.
@@ -167,7 +176,7 @@ El trabajo se repartió por funcionalidad completa (backend y frontend), según 
 
 | Integrante | Backend | Frontend |
 |---|---|---|
-| **Sebastian Navarro** | Base del proyecto (variables de entorno, conexión a PostgreSQL con SSL para RDS, servidor Express y manejo de errores), tablas `roles` y `usuarios`, login con JWT, validaciones del registro, usuarios de prueba, handler de Lambda, CRUD de usuarios y CRUD de productos con su documentación en Swagger | Catálogo y gestión de productos conectados a la API con Axios y DTO, estados de carga y errores |
+| **Sebastian Navarro** | Base del proyecto (variables de entorno, conexión a PostgreSQL con SSL para RDS, servidor Express y manejo de errores), tablas `roles` y `usuarios`, login con JWT, validaciones del registro, usuarios de prueba, handler de Lambda, CRUD de usuarios, CRUD de productos y CRUD de categorías con su documentación en Swagger | Catálogo, gestión de productos y categorías conectados a la API con Axios y DTO, estados de carga y errores |
 | **José Calderón** | Middleware de JWT (`401`/`403`) y CORS, ids en la URL en vez del RUN, eliminación del rol Cajero, Swagger de autenticación y usuarios, scripts para empaquetar la Lambda, tablas de categorías, productos y pedidos con el catálogo inicial, precio promocional y control de concurrencia, reactivación, `GET /auth/sesion` y API de KaijuApp | Axios y DTO, login y registro con la API, gestión de usuarios con la API, adaptación del panel a los cambios de la API y despliegue con Caddy |
 | **Sebastian Apablaza** | Registro de usuarios (`POST /auth/registro`) y CRUD de pedidos con control de inventario y sus pruebas | Gestión de pedidos integrada con la API |
  
@@ -216,6 +225,11 @@ Para detener el servidor, presione:
 | `POST` | `/api/v1/productos` | Administrador, Vendedor | Agrega un producto al catálogo |
 | `PUT` | `/api/v1/productos/:id` | Administrador, Vendedor | Modifica un producto (incluido su stock) |
 | `DELETE` | `/api/v1/productos/:id` | Administrador | Saca un producto del catálogo (eliminación lógica) |
+| `GET` | `/api/v1/categorias` | Público | Lista las categorías activas |
+| `GET` | `/api/v1/categorias/:id` | Público | Obtiene una categoría por su id |
+| `POST` | `/api/v1/categorias` | Administrador, Vendedor | Crea una categoría, o reactiva la eliminada con ese nombre |
+| `PUT` | `/api/v1/categorias/:id` | Administrador, Vendedor | Cambia el nombre de una categoría |
+| `DELETE` | `/api/v1/categorias/:id` | Administrador | Elimina una categoría sin productos (eliminación lógica) |
 | `POST` | `/api/v1/pedidos` | Público, JWT opcional | Compra como invitado o con cuenta y devuelve el comprobante |
 | `GET` | `/api/v1/pedidos` | Cliente, Administrador, Vendedor | Lista los pedidos propios del Cliente o todos para el personal autorizado |
 | `GET` | `/api/v1/pedidos/:id` | Cliente, Administrador, Vendedor | Devuelve el detalle dentro del mismo alcance |
@@ -223,6 +237,12 @@ Para detener el servidor, presione:
 | `DELETE` | `/api/v1/pedidos/:id` | Administrador | Cancela un pedido En preparación y repone el stock descontado |
 
 Las rutas protegidas requieren el encabezado `Authorization: Bearer <token>`. Sin token o con un token inválido o expirado responden `401`; con un rol sin permiso responden `403`.
+
+### Categorías
+
+- El nombre es obligatorio (máx. 50) y no se repite, sin distinguir tildes ni mayúsculas: "Baterias" y "Baterías" son la misma (`409`).
+- Una categoría con productos activos no se elimina (`409`). La comprobación y la desactivación van en la misma consulta SQL.
+- Al renombrarla, sus productos se mantienen, porque apuntan a `categoria_id` y no al nombre.
 
 ### Pedidos
 
@@ -331,6 +351,7 @@ sequenceDiagram
 | Inicio de sesión y registro del frontend conectados a la API | ✅ | ✅ | ✅ |
 | CRUD del catálogo (instrumentos, equipos y accesorios) | ✅ | ✅ | ✅ |
 | Catálogo y gestión de productos del frontend conectados a la API | ✅ | ✅ | ✅ |
+| CRUD de categorías y gestión del frontend conectada a la API | ✅ | ✅ | ✅ |
 | Pedidos: no puede superar el stock (`409`); el cliente ve solo los suyos | ✅ | ✅ | ✅ |
 | Pedidos del frontend (checkout, mis pedidos y panel) conectados a la API | ✅ | ✅ | ✅ |
 | Sesión del frontend: persiste al recargar y se cierra con `401` | ✅ | ✅ | ✅ |
@@ -339,7 +360,11 @@ sequenceDiagram
 
 ## Pruebas
 
-**Automáticas** (`npm test`, ejecutor de pruebas de Node.js, archivo `test/pedido.test.js`):
+**Automáticas** (`npm test`, ejecutor de pruebas de Node.js).
+
+`test/categoria.test.js` (sin base de datos, con el repositorio simulado): nombre inválido (`400`), repetido (`409`), reactivación, categoría inexistente (`404`) y eliminación con productos (`409`).
+
+`test/pedido.test.js`:
 
 - Sin base de datos: el límite de cinco unidades se aplica al total del mismo código aunque venga en varias líneas, y la documentación indica el `409` al cancelar fuera de *En preparación*.
 - Con PostgreSQL (se activan al definir `TEST_DATABASE_URL`, con un usuario que pueda crear esquemas; la suite crea y elimina su propio esquema temporal):
@@ -361,6 +386,7 @@ sequenceDiagram
 | Registro válido desde EC2 y login con la cuenta creada | `201` y `200` | `201` y `200` (16-11, EC2) |
 | CRUD de usuarios como Administrador; sin token; como Vendedor | `200/201/204`; `401`; `403` | Correcto, incluidos `401` y `403` (19-11, Postman) |
 | CRUD de productos (crear, editar, desactivar; código repetido) | `201/200/204`; `409` | Correcto (24-11, Postman) |
+| CRUD de categorías desde el panel del frontend | Los cambios se guardan en PostgreSQL | Correcto (07-12, local) |
 | Login contra RDS desde el equipo local | `200` | `200` (16-11) |
 
 ## Dificultades y próximos pasos
@@ -373,7 +399,7 @@ sequenceDiagram
 - El catálogo del frontend identifica los productos por código (`GA001`) y la API por id numérico: se resolvió con un DTO (`idApi`).
 
 **Próximos pasos (examen transversal):**
-- Llevar a la API las categorías, el stock crítico, la galería de imágenes, los reportes, el perfil y el historial por usuario, que hoy viven en el frontend.
+- Llevar a la API el stock crítico, la galería de imágenes, los reportes, el perfil y el historial por usuario, que hoy viven en el frontend.
 - Permitir que el Vendedor vea su propio perfil (hoy `GET /usuarios/:id` es solo para el Administrador).
 
 ## Checklist de la Guía 19
@@ -416,14 +442,15 @@ La API está documentada con OpenAPI 3 y se puede probar desde el navegador con 
 
 | Recurso | Local | Desplegado |
 |---|---|---|
-| Swagger UI | http://localhost:3000/api-docs | `<URL de Lambda/EC2>/api-docs` |
-| Especificación JSON | http://localhost:3000/api-docs.json | `<URL de Lambda/EC2>/api-docs.json` |
+| Swagger UI | http://localhost:3000/api-docs | `https://<url-id>.lambda-url.<region>.on.aws/api-docs` |
+| Especificación JSON | http://localhost:3000/api-docs.json | `https://<url-id>.lambda-url.<region>.on.aws/api-docs.json` |
 
 La documentación incluye estas secciones:
 
 - **Autenticación**: login y registro de Sonido Vivo.
 - **Usuarios**: CRUD de usuarios de Sonido Vivo (solo Administrador).
 - **Productos**: consulta pública y administración del catálogo.
+- **Categorías**: consulta pública y administración de las categorías del catálogo.
 - **Pedidos**: compra, historial, cambios de estado y cancelación.
 - **KaijuApp**: login y CRUD de usuarios de KaijuApp (solo para Administrador de Kaiju).
 
@@ -439,6 +466,9 @@ La documentación incluye estas secciones:
 Recordar que los tokens no son intercambiables entre Sonido Vivo y KaijuApp. Para cambiar de app, vuelve a **Authorize**, cierra la sesión (**Logout**) y pega el otro token.
 
 ## Bitácora
+
+### 2026-12-07
+- **Sebastian Navarro (sebi-nvrro)**: Agregó el CRUD de categorías en `/api/v1/categorias` (lectura pública; crear y editar para Administrador y Vendedor; eliminar solo para Administrador), con su documentación en Swagger y pruebas, y conectó la gestión de categorías del frontend a la API. `schema.sql` carga las categorías iniciales solo si la tabla está vacía.
 
 ### 2026-11-19
 - **Sebastian Navarro (sebi-nvrro)**: Implementó el CRUD de usuarios en `/api/v1/usuarios` (listar, obtener, crear, modificar y eliminar), protegido con el middleware de autenticación y restringido al rol `Administrador`. Los usuarios se identifican por su RUN, la eliminación es lógica (`activo = false`) y se reutilizan las validaciones del registro, respondiendo `400`, `404` o `409` según corresponda. Verificó en Postman todos los casos, incluidos los `401` y `403`.
