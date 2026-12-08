@@ -1,6 +1,6 @@
 <p align="center"><img src="https://raw.githubusercontent.com/pepestack/Sonido-Vivo/main/src/assets/images/logo-v1.webp" alt="Sonido Vivo Logo" width=150></p>
 <h1 align="center">Sonido Vivo – Backend</h1>
- 
+
 <p align="center">
   <img src="https://img.shields.io/badge/Curso-DSY1104%20Desarrollo%20FullStack%20II-blue" alt="Curso">
   <img src="https://img.shields.io/badge/Node.js-6DA55F?logo=node.js&logoColor=white" alt="Node.js">
@@ -9,24 +9,21 @@
   <img src="https://img.shields.io/badge/JWT-black?logo=JSON%20web%20tokens" alt="JWT">
   <img src="https://img.shields.io/badge/AWS%20Lambda-FF9900?logo=awslambda&logoColor=white" alt="AWS Lambda">
 </p>
- 
+
 <p align="center">API REST del proyecto semestral para Desarrollo Fullstack II</p>
 <hr>
 
-# Equipo Vio Coders
- 
 ## Descripción
- 
-**Sonido Vivo – Backend** es la API REST que da soporte al [frontend de Sonido Vivo](https://github.com/pepestack/Sonido-Vivo), el sistema web de la **ficticia** tienda de instrumentos musicales y equipos de sonido ubicada en Viña del Mar, Región de Valparaíso. Se encarga de la gestión de usuarios, roles y autenticación mediante JWT, del catálogo de productos y de los pedidos con control de stock, con persistencia en PostgreSQL, y puede ejecutarse como servidor local o desplegarse como función en AWS Lambda.
 
-**Alcance (Evaluación Parcial 3):** usuarios, autenticación y roles; CRUD del catálogo (instrumentos, equipos y accesorios); y el flujo principal de **pedidos**, con la regla de negocio del caso: *un pedido no puede superar el stock disponible* (`409`), el cliente ve solo sus pedidos y el vendedor actualiza estados y stock.
- 
-### Integrantes (Grupo 1):
+API REST del [frontend de Sonido Vivo](https://github.com/pepestack/Sonido-Vivo), una tienda **ficticia** de instrumentos musicales y equipos de sonido de Viña del Mar. Gestiona usuarios y roles con JWT, el catálogo y sus categorías, los pedidos con control de stock (*un pedido no puede superar el stock disponible*, `409`), el stock crítico y los reportes de ventas. Usa PostgreSQL y corre como servidor local o en AWS Lambda.
+
+### Integrantes (Grupo 1 – Vio Coders)
 - José Calderón (jv.calderon@duocuc.cl)
 - Sebastian Navarro (seba.navarro@duocuc.cl)
 - Sebastian Apablaza (se.apablazap@duocuc.cl)
+
 ## Tabla de Contenidos
-- [Direcciones públicas](#direcciones-públicas)
+- [Direcciones](#direcciones)
 - [Estructura del proyecto](#estructura-del-proyecto)
 - [Decisiones técnicas](#decisiones-técnicas)
 - [Diseño de datos](#diseño-de-datos)
@@ -36,65 +33,63 @@
 - [Seguridad](#seguridad)
 - [Estado del proyecto](#estado-del-proyecto)
 - [Pruebas](#pruebas)
-- [Dificultades y próximos pasos](#dificultades-y-próximos-pasos)
-- [Checklist de la Guía 19](#checklist-de-la-guía-19)
 - [KaijuApp](#kaijuapp-dsy1105)
-- [Documentación (Swagger)](#documentación-swagger)
 - [Bitácora](#bitácora)
-## Direcciones públicas
 
-| Recurso | Dirección |
-|---|---|
-| API | `https://<url-id>.lambda-url.<region>.on.aws/api/v1` |
-| Swagger UI | `https://<url-id>.lambda-url.<region>.on.aws/api-docs` |
-| Página web (frontend) | `http://<ip-publica-ec2>` |
+## Direcciones
+
+| Recurso | Local | Desplegado |
+|---|---|---|
+| API | `http://localhost:3000/api/v1` | `https://<url-id>.lambda-url.<region>.on.aws/api/v1` |
+| Swagger UI | `http://localhost:3000/api-docs` | `https://<url-id>.lambda-url.<region>.on.aws/api-docs` |
+| Especificación OpenAPI | `http://localhost:3000/api-docs.json` | `https://<url-id>.lambda-url.<region>.on.aws/api-docs.json` |
+| Página web (frontend) | — | `http://<ip-publica-ec2>` |
+
+### Probar rutas protegidas en Swagger
+1. Ejecuta el login con **Try it out**: `POST /api/v1/auth/login` (ej. `admin@duoc.cl` / `1234`) o, para KaijuApp, `POST /api/v1/kaiju/auth/login` (ej. `admin.kaiju@duoc.cl` / `1234`).
+2. Copia el `accessToken` de la respuesta.
+3. Presiona **Authorize**, pega el token (sin `Bearer`) y confirma.
+4. Las rutas con candado ya se pueden ejecutar; el token se mantiene al recargar.
+
+Los tokens de Sonido Vivo y KaijuApp no son intercambiables: para cambiar de app, haz **Logout** en **Authorize** y pega el otro.
 
 ## Estructura del proyecto
- 
-El sistema sigue una **arquitectura en capas** (rutas → controladores → servicios → repositorios), que separa la capa HTTP, la lógica de negocio y el acceso a datos para facilitar el mantenimiento y escalamiento del proyecto.
- 
+
+**Arquitectura en capas** (rutas → controladores → servicios → repositorios): la capa HTTP, la lógica de negocio y el acceso a datos quedan separados.
+
 ```
-├── server.js            # Arranque local
+├── server.js            # Arranque local (puerto 3000)
 ├── lambda.js            # Handler para AWS Lambda
-├── scripts/
-│   └── semilla.js       # Usuarios de prueba
+├── docker-compose.yml   # PostgreSQL local
+├── scripts/             # Usuarios de prueba y empaquetado para Lambda
 └── src/
     ├── config/          # Variables de entorno y conexión a PostgreSQL
-    ├── db/              # Esquema SQL
-    ├── middlewares/
-    ├── routes/
-    ├── controllers/
-    ├── services/
-    ├── repositories/
+    ├── db/              # schema.sql y catalogo.sql (catálogo inicial)
+    ├── docs/            # Especificación OpenAPI
+    ├── routes/          # Método + ruta → controlador; aplica autenticación y rol
+    ├── controllers/     # Lee la solicitud y arma la respuesta HTTP
+    ├── services/        # Reglas de negocio y validaciones (400, 404, 409)
+    ├── repositories/    # Consultas SQL parametrizadas y transacciones
+    ├── middlewares/     # Verificación del JWT (401) y del rol (403)
     ├── security/        # Firma de tokens JWT
     └── utils/           # Validaciones y errores HTTP
 ```
-
-Cada capa tiene una sola responsabilidad:
-
-| Capa | Responsabilidad | Ejemplo |
-|---|---|---|
-| `routes/` | Asocia método y ruta con el controlador y aplica los middlewares de autenticación y rol | `router.delete("/:id", autenticar, autorizar("Administrador"), ...)` |
-| `controllers/` | Lee la solicitud HTTP y arma la respuesta (código de estado y JSON) | `producto.controller.js` |
-| `services/` | Reglas del negocio y validaciones (`400`, `404`, `409`) | `pedido.service.js`: stock, estados, cálculo del total |
-| `repositories/` | Consultas SQL parametrizadas a PostgreSQL | `pedido.repository.js`: transacción con `FOR UPDATE` |
-| `middlewares/` | Verificación del JWT (`401`) y del rol (`403`) | `autenticacion.js` |
 
 ## Decisiones técnicas
 
 | Decisión | Elección | Por qué |
 |---|---|---|
-| Lenguaje y framework | Node.js + Express 5 | El frontend ya está en JavaScript, así que el equipo usa un solo lenguaje. Express es el framework visto en la Guía 18 y deja separar rutas, controladores, servicios y repositorios. |
-| Base de datos | PostgreSQL (`pg`) | Es relacional: usuarios, productos y pedidos se relacionan con llaves foráneas. Las transacciones y el bloqueo de filas (`SELECT ... FOR UPDATE`) permiten cumplir la regla del stock aunque haya compras simultáneas. |
-| Ejecución en la nube | AWS Lambda + Amazon RDS | Decisión del equipo en la Guía 19. La Lambda no necesita un servidor encendido y la base de datos vive en RDS, por lo que la persistencia no depende de la memoria de la función (Guía 18). |
-| Mismo código local y en Lambda | `serverless-http` | `server.js` levanta Express en el puerto 3000 y `lambda.js` envuelve la misma app para Lambda, sin duplicar código. |
-| Base de datos local | PostgreSQL en Docker (`docker-compose.yml`) | Cada integrante desarrolla con su propia base sin instalar PostgreSQL. |
-| Frontend en el servidor | EC2 + Caddy | Caddy entrega el build de React y reenvía `/api/` a la Lambda; el navegador llama al mismo origen y no hay problemas de CORS (ver README del frontend). |
-| Documentación | OpenAPI 3 + Swagger UI | La especificación está en `src/docs/openapi.js` y se publica en `/api-docs` para probar cada endpoint con un token. |
+| Lenguaje y framework | Node.js + Express 5 | Mismo lenguaje que el frontend; permite separar rutas, controladores, servicios y repositorios. |
+| Base de datos | PostgreSQL (`pg`) | Datos relacionales con llaves foráneas; las transacciones y `SELECT ... FOR UPDATE` cumplen la regla del stock aunque haya compras simultáneas. |
+| Ejecución en la nube | AWS Lambda + Amazon RDS | No requiere un servidor encendido y los datos persisten en RDS, no en la memoria de la función. |
+| Mismo código local y en Lambda | `serverless-http` | `lambda.js` envuelve la misma app que levanta `server.js`. |
+| Base de datos local | PostgreSQL en Docker | Cada integrante tiene su propia base sin instalar PostgreSQL. |
+| Frontend en el servidor | EC2 + Caddy | Caddy sirve el build de React y reenvía `/api/` a Lambda: mismo origen, sin problemas de CORS. |
+| Documentación | OpenAPI 3 + Swagger UI | `src/docs/openapi.js`, publicada en `/api-docs`. |
 
 ## Diseño de datos
 
-Modelo entidad-relación de Sonido Vivo (tablas de `src/db/schema.sql`):
+Modelo entidad-relación (columnas principales; el esquema completo está en `src/db/schema.sql`):
 
 ```mermaid
 erDiagram
@@ -103,6 +98,8 @@ erDiagram
     categorias ||--o{ productos : "agrupa"
     pedidos ||--|{ pedido_items : "contiene"
     productos ||--o{ pedido_items : "se vende en"
+    pedidos ||--|{ pedido_estados : "registra"
+    usuarios |o--o{ pedido_estados : "realiza el cambio"
 
     roles {
         smallint id PK
@@ -111,17 +108,10 @@ erDiagram
     usuarios {
         int id PK
         varchar rut UK
-        varchar nombre
-        varchar apellido
-        date fecha_nacimiento
         varchar correo UK
         varchar contrasena_hash "bcrypt"
-        varchar region
-        varchar comuna
-        varchar direccion
         smallint rol_id FK
         boolean activo "eliminación lógica"
-        timestamptz creado_en
     }
     categorias {
         int id PK
@@ -131,160 +121,129 @@ erDiagram
     productos {
         int id PK
         varchar codigo UK "ej. GA001"
-        varchar nombre
-        varchar marca
-        varchar modelo
-        varchar descripcion
         int categoria_id FK
         int precio
         int precio_promocional
         int precio_final "columna generada"
         int stock "CHECK >= 0"
-        varchar imagen
+        int stock_critico "por defecto 3"
         boolean activo
         timestamptz actualizado_en "control de concurrencia"
     }
     pedidos {
         int id PK
         int usuario_id FK "NULL si es invitado"
-        varchar estado "pendiente, enviado, entregado, cancelado"
-        jsonb cliente
-        jsonb entrega
-        int subtotal
-        int despacho
+        varchar estado "pendiente, confirmado, enviado, entregado, cancelado"
+        varchar seguimiento UK "se genera al despachar"
         int total
         boolean inventario_descontado
-        timestamptz creado_en
     }
     pedido_items {
         int pedido_id PK, FK
         int producto_id PK, FK
         int cantidad
         int precio_unitario "precio al momento de comprar"
-        varchar nombre_producto
-        varchar codigo_producto
+    }
+    pedido_estados {
+        int id PK
+        int pedido_id FK
+        varchar estado
+        int usuario_id FK "quién hizo el cambio"
+        timestamptz creado_en
     }
 ```
 
-- `pedido_items` guarda el precio, el nombre y el código al momento de comprar: el comprobante no cambia si después se edita el producto.
-- Usuarios, productos y categorías no se borran (`activo = false`), porque los pedidos antiguos los referencian.
-- Las tablas `kaiju_roles` y `kaiju_usuarios` son de la app móvil KaijuApp y no se relacionan con las de Sonido Vivo.
+- `pedido_items` guarda precio, nombre y código del producto al comprar: el comprobante no cambia si después se edita el producto.
+- Usuarios, productos y categorías no se borran (`activo = false`) porque los pedidos antiguos los referencian.
+- `kaiju_roles` y `kaiju_usuarios` son de KaijuApp y no se muestran porque no se relacionan con las tablas de Sonido Vivo.
 
 ## Responsabilidades del equipo
 
-El trabajo se repartió por funcionalidad completa (backend y frontend), según el historial de commits:
-
 | Integrante | Backend | Frontend |
 |---|---|---|
-| **Sebastian Navarro** | Base del proyecto (variables de entorno, conexión a PostgreSQL con SSL para RDS, servidor Express y manejo de errores), tablas `roles` y `usuarios`, login con JWT, validaciones del registro, usuarios de prueba, handler de Lambda, CRUD de usuarios, CRUD de productos y CRUD de categorías con su documentación en Swagger | Catálogo, gestión de productos y categorías conectados a la API con Axios y DTO, estados de carga y errores |
-| **José Calderón** | Middleware de JWT (`401`/`403`) y CORS, ids en la URL en vez del RUN, eliminación del rol Cajero, Swagger de autenticación y usuarios, scripts para empaquetar la Lambda, tablas de categorías, productos y pedidos con el catálogo inicial, precio promocional y control de concurrencia, reactivación, `GET /auth/sesion` y API de KaijuApp | Axios y DTO, login y registro con la API, gestión de usuarios con la API, adaptación del panel a los cambios de la API y despliegue con Caddy |
-| **Sebastian Apablaza** | Registro de usuarios (`POST /auth/registro`) y CRUD de pedidos con control de inventario y sus pruebas | Gestión de pedidos integrada con la API |
- 
+| **Sebastian Navarro** | Base del proyecto (entorno, PostgreSQL con SSL, Express, errores), tablas `roles` y `usuarios`, login JWT, validaciones del registro, usuarios de prueba, handler de Lambda, CRUD de usuarios, productos y categorías con Swagger | Catálogo y gestión de productos y categorías con la API |
+| **José Calderón** | Middleware JWT y CORS, ids en la URL, Swagger de auth y usuarios, empaquetado a Lambda, tablas del catálogo y pedidos, precio promocional, control de concurrencia, reactivación, `GET /auth/sesion`, perfil propio, historial y seguimiento de pedidos, stock crítico, reportes de ventas y API de KaijuApp | Axios y DTO, login y registro, gestión de usuarios, adaptación del panel y despliegue con Caddy |
+| **Sebastian Apablaza** | Registro (`POST /auth/registro`) y CRUD de pedidos con control de inventario y sus pruebas | Gestión de pedidos con la API |
+
 ## Ejecución
- 
-Para ejecutar el sistema debe tener instalado Node, npm y PostgreSQL en su equipo.
- 
-Luego clone el repositorio con `git clone`, entre al directorio de Sonido-Vivo-Backend y ejecute `npm install`
- 
-Copie el archivo `.env.example` como `.env` y complete los datos de conexión a la base de datos y la variable `JWT_SECRET` (obligatoria, sin ella la API no inicia). Si se conecta a Amazon RDS, defina `DB_SSL=true`.
- 
-Cree las tablas y cargue los usuarios de prueba (contraseña `1234`):
- 
-`psql -d sonido_vivo -f src/db/schema.sql`
- 
-`npm run db:seed`
- 
-Una vez configurado ejecute `npm run dev`
- 
-Ya iniciada, la API queda disponible por defecto en:
- 
-`http://localhost:3000`
- 
-Para detener el servidor, presione:
- 
-`Ctrl + C`
- 
-### Requisitos
-- Node.js 24.x o superior
-- npm 11.x o superior
-- PostgreSQL 14 o superior
+
+Requisitos: Node.js 24+, npm 11+ y PostgreSQL 14+ (o Docker).
+
+```bash
+git clone https://github.com/pepestack/Sonido-Vivo-Backend.git
+cd Sonido-Vivo-Backend
+npm install
+cp .env.example .env        # completar la conexión y JWT_SECRET (obligatorio); DB_SSL=true para RDS
+
+# Base de datos: con Docker (crea las tablas y carga el catálogo)...
+docker compose up -d
+# ...o con un PostgreSQL propio
+psql -d sonido_vivo -f src/db/schema.sql
+psql -d sonido_vivo -f src/db/catalogo.sql
+
+npm run db:seed             # usuarios de prueba (contraseña 1234)
+npm run dev                 # http://localhost:3000
+```
+
+Para desplegar en Lambda: `npm run lambda:subir` (Windows) o `npm run lambda:subir:linux`.
+
 ## Endpoints
- 
+
+Todas las rutas parten de `/api/v1`. Las rutas protegidas requieren `Authorization: Bearer <token>`: sin token o con uno inválido o vencido responden `401`, y con un rol sin permiso, `403`.
+
 | Método | Ruta | Acceso | Qué hace |
 |---|---|---|---|
-| `POST` | `/api/v1/auth/login` | Público | Inicia sesión y devuelve un token JWT de tipo Bearer |
-| `POST` | `/api/v1/auth/registro` | Público | Registra un nuevo usuario con rol `Cliente` |
-| `GET` | `/api/v1/auth/sesion` | Con sesión | Devuelve el id y el rol actuales del usuario del token; `401` si venció o la cuenta se desactivó |
-| `GET` | `/api/v1/usuarios` | Administrador | Lista todos los usuarios |
-| `GET` | `/api/v1/usuarios/:id` | Administrador | Obtiene un usuario por su id |
-| `POST` | `/api/v1/usuarios` | Administrador | Crea un usuario con el rol indicado |
-| `PUT` | `/api/v1/usuarios/:id` | Administrador | Modifica los datos y el rol de un usuario (el RUN no se modifica) |
-| `DELETE` | `/api/v1/usuarios/:id` | Administrador | Desactiva un usuario (eliminación lógica) |
-| `GET` | `/api/v1/productos` | Público | Lista los productos activos del catálogo |
-| `GET` | `/api/v1/productos/:id` | Público | Obtiene un producto por su id |
-| `POST` | `/api/v1/productos` | Administrador, Vendedor | Agrega un producto al catálogo |
-| `PUT` | `/api/v1/productos/:id` | Administrador, Vendedor | Modifica un producto (incluido su stock) |
-| `DELETE` | `/api/v1/productos/:id` | Administrador | Saca un producto del catálogo (eliminación lógica) |
-| `GET` | `/api/v1/categorias` | Público | Lista las categorías activas |
-| `GET` | `/api/v1/categorias/:id` | Público | Obtiene una categoría por su id |
-| `POST` | `/api/v1/categorias` | Administrador, Vendedor | Crea una categoría, o reactiva la eliminada con ese nombre |
-| `PUT` | `/api/v1/categorias/:id` | Administrador, Vendedor | Cambia el nombre de una categoría |
-| `DELETE` | `/api/v1/categorias/:id` | Administrador | Elimina una categoría sin productos (eliminación lógica) |
-| `POST` | `/api/v1/pedidos` | Público, JWT opcional | Compra como invitado o con cuenta y devuelve el comprobante |
-| `GET` | `/api/v1/pedidos` | Cliente, Administrador, Vendedor | Lista los pedidos propios del Cliente o todos para el personal autorizado |
-| `GET` | `/api/v1/pedidos/:id` | Cliente, Administrador, Vendedor | Devuelve el detalle dentro del mismo alcance |
-| `PUT` | `/api/v1/pedidos/:id` | Administrador, Vendedor | Avanza el estado de entrega |
-| `DELETE` | `/api/v1/pedidos/:id` | Administrador | Cancela un pedido En preparación y repone el stock descontado |
+| `POST` | `/auth/login` | Público | Inicia sesión y devuelve un JWT |
+| `POST` | `/auth/registro` | Público | Registra un usuario con rol `Cliente` |
+| `GET` | `/auth/sesion` | Con sesión | Devuelve el id y el rol del token; `401` si venció o la cuenta se desactivó |
 
-Las rutas protegidas requieren el encabezado `Authorization: Bearer <token>`. Sin token o con un token inválido o expirado responden `401`; con un rol sin permiso responden `403`.
+| Recurso | `GET` | `POST` | `PUT` | `DELETE` |
+|---|---|---|---|---|
+| `/usuarios`, `/usuarios/:id` | Admin | Admin | Admin | Admin ¹ |
+| `/usuarios/me` | Con sesión | — | Con sesión ² | — |
+| `/productos`, `/productos/:id` | Público ³ | Admin, Vendedor | Admin, Vendedor | Admin ¹ |
+| `/categorias`, `/categorias/:id` | Público | Admin, Vendedor | Admin, Vendedor | Admin ¹ |
+| `/pedidos`, `/pedidos/:id` | Cliente, Admin, Vendedor ⁴ | Público, JWT opcional | Admin, Vendedor | Admin ⁵ |
+| `/reportes/ventas` | Admin, Vendedor | — | — | — |
 
-### Categorías
+¹ Eliminación lógica (`activo = false`).
 
-- El nombre es obligatorio (máx. 50) y no se repite, sin distinguir tildes ni mayúsculas: "Baterias" y "Baterías" son la misma (`409`).
-- Una categoría con productos activos no se elimina (`409`). La comprobación y la desactivación van en la misma consulta SQL.
-- Al renombrarla, sus productos se mantienen, porque apuntan a `categoria_id` y no al nombre.
+² Solo datos personales; el rol, el estado, el RUN y la contraseña no cambian.
 
-### Pedidos
+³ `?critico=true` lista los productos con `stock <= stock_critico` y requiere Admin o Vendedor.
 
-- La API recibe `items` con `codigo` de catálogo y `cantidad`, hasta cinco unidades acumuladas por código. Obtiene la identidad del JWT cuando se envía. Para invitados, el comprobante se entrega en la respuesta `201`.
-- El servidor aplica `productos.precio_promocional` cuando está definido y es inferior al precio base. Calcula el total con $6.767 CLP por despacho o retiro gratuito. `pagoSimulado` acepta `aprobado` o `rechazado`.
-- `DELETE` conserva el pedido y sus ítems. Solo permite cancelar si está **En preparación**. Si hubo descuento de inventario, lo repone en la misma transacción del cambio a **Cancelado**. Otros estados, incluidos los ya cancelados, devuelven `409`.
-- Los roles son los de la ERS (revisión 3): **Administrador** y **Vendedor** gestionan los pedidos; solo el **Administrador** los cancela; el **Cliente** consulta solo los suyos.
+⁴ El Cliente solo ve sus propios pedidos.
 
-**Estados de un pedido:**
+⁵ Cancela el pedido y repone el stock.
 
-| Estado actual | Puede pasar a | Quién | Si no |
-|---|---|---|---|
-| En preparación (despacho) | Despachado | Administrador, Vendedor | `409` |
-| En preparación (retiro en tienda) | Entregado | Administrador, Vendedor | `409` |
-| Despachado | Entregado | Administrador, Vendedor | `409` |
-| En preparación | Cancelado (repone el stock) | Administrador | `409` en otro estado |
-| Entregado / Cancelado | — | — | `409` |
+### Reglas de negocio
 
-Para habilitar las tablas o columnas nuevas en una base existente, aplica el esquema en una sola transacción con `psql -d sonido_vivo -v ON_ERROR_STOP=1 -1 -f src/db/schema.sql`. Si la base todavía no tiene catálogo, `src/db/catalogo.sql` permite cargarlo.
+**Usuarios:** el Administrador no puede cambiar su propio rol ni desactivarse (`409`). El RUN no se modifica y un correo repetido responde `409`.
+
+**Productos y categorías**
+- Precio promocional: se aplica si es menor que el precio base (`precio_final`).
+- Stock crítico: `stockCritico` es opcional; por defecto vale 3 y, al editar sin enviarlo, se conserva.
+- Categorías: el nombre es único sin distinguir tildes ni mayúsculas ("Baterias" = "Baterías", `409`). No se elimina una categoría con productos activos (`409`). Al renombrarla, sus productos se mantienen.
+
+**Pedidos**
+- Cada pedido recibe `items` con `codigo` y `cantidad` (máx. 5 unidades por código). El servidor calcula el total con el precio final más $6.767 CLP de despacho; el retiro en tienda es gratuito. `pagoSimulado` acepta `aprobado` o `rechazado`. El invitado recibe el comprobante en la respuesta `201`.
+- Estados: *En preparación → Despachado → Entregado*; el retiro en tienda pasa directo a *Entregado*. `PUT` acepta solo el siguiente estado (`409` si no corresponde).
+- Al despachar se genera un número de seguimiento (ej. `SV000012-4F9A`). Cada cambio queda en `historial` (`estado`, `fecha`) y guarda internamente quién lo hizo.
+- `DELETE` solo cancela pedidos *En preparación* y repone el stock en la misma transacción; en otro estado responde `409`.
+
+**Reportes:** `GET /reportes/ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` (por defecto, los últimos 30 días; máx. 366; hora de Chile) devuelve un resumen (pedidos, total vendido, ticket promedio, unidades), los pedidos por estado, los 5 productos más vendidos y las ventas por día. Los pedidos cancelados no cuentan como venta.
 
 ## Seguridad
 
 ### Contraseñas
-- Se guardan como **hash bcrypt** (`bcryptjs`, costo 10) en `usuarios.contrasena_hash`; nunca en texto plano ni en las respuestas de la API.
-- bcrypt agrega una *sal* aleatoria a cada hash (dos usuarios con la misma contraseña tienen hashes distintos) y es lento a propósito, lo que encarece los ataques de fuerza bruta.
-- El login responde el mismo `401` ("Correo o contraseña incorrectos") si el correo no existe, si la contraseña no coincide o si la cuenta está desactivada. Cuando el correo no existe, compara contra un hash falso (`HASH_FALSO`) para que el tiempo de respuesta no revele qué correos están registrados.
-- Las claves (`JWT_SECRET`, `DB_PASSWORD`) van en `.env`, que no se sube al repositorio. `.env.example` solo trae los nombres de las variables.
+- Se guardan como **hash bcrypt** (`bcryptjs`, costo 10) y nunca se devuelven en la API.
+- bcrypt agrega una sal aleatoria a cada hash y es lento a propósito, lo que encarece la fuerza bruta.
+- El login responde el mismo `401` ("Correo o contraseña incorrectos") si el correo no existe, si la contraseña es incorrecta o si la cuenta está desactivada.
 
-### JWT, vigencia y permisos
-- El token se firma con **HS256** y `JWT_SECRET`. Contiene `sub` (id del usuario), `rol`, `iss` (`sonido-vivo-api`), `aud` (`sonido-vivo-web`) y `exp`.
-- **Vigencia:** `JWT_EXPIRA`, por defecto **1 hora**. Un token vencido responde `401` con "La sesión expiró, inicia sesión nuevamente".
-- `middlewares/autenticacion.js` verifica en **cada solicitud protegida**:
-  1. Que llegue `Authorization: Bearer <token>` → si no, `401`.
-  2. Que la firma, el emisor, la audiencia y la fecha sean válidos → si no, `401`.
-  3. Que la cuenta siga existiendo y activa, consultando la base de datos → si no, `401`. Por eso un cambio de rol o una desactivación aplica de inmediato, aunque el token siga vigente.
-  4. Que el rol esté permitido en esa ruta (`autorizar(...)`) → si no, `403`.
-- **Propiedad de los datos:** la identidad sale del token, no de la URL. Un Cliente que pide `/api/v1/pedidos/:id` de otro recibe `404`, y los usuarios solo los gestiona el Administrador.
-- **Roles:** el servidor asigna `Cliente` al registrarse; solo el Administrador asigna o cambia roles (`PUT /usuarios/:id`) y no puede cambiar el suyo ni desactivarse (`409`).
-- **Logout:** el frontend borra el token del navegador. El servidor no guarda sesiones, así que el token no se invalida en el servidor: deja de servir al vencer (1 hora) o apenas la cuenta se desactiva.
-- **Dónde guarda el token el frontend:** en `localStorage`, para que la sesión se mantenga al recargar. Su riesgo es que un ataque XSS podría leerlo; se mitiga porque React escapa el contenido que muestra, el token dura 1 hora y la API vuelve a revisar el estado de la cuenta en cada solicitud. Una cookie `HttpOnly` evitaría ese riesgo, pero exigiría protección CSRF y configurar cookies entre la Lambda y el frontend.
-
-### Diagrama de secuencia (login y solicitud protegida)
+### JWT y permisos
+- Firmado con **HS256** y `JWT_SECRET`. Incluye `sub` (id), `rol`, `iss` (`sonido-vivo-api`), `aud` (`sonido-vivo-web`) y `exp` (`JWT_EXPIRA`, por defecto **1 hora**).
+- En cada ruta protegida, `middlewares/autenticacion.js` comprueba la firma, el emisor, la vigencia, que la cuenta siga activa y el rol; si algo falla, responde `401` o `403`.
+- Al registrarse, el servidor asigna `Cliente`; solo el Administrador asigna o cambia roles.
 
 ```mermaid
 sequenceDiagram
@@ -296,36 +255,25 @@ sequenceDiagram
     U->>F: correo y contraseña
     F->>A: POST /api/v1/auth/login
     A->>BD: buscar usuario por correo
-    BD-->>A: usuario (o nada)
-    A->>A: bcrypt.compare(contraseña, hash o HASH_FALSO)
-    alt correo inexistente, contraseña incorrecta o cuenta inactiva
+    A->>A: bcrypt.compare(contraseña, hash)
+    alt datos incorrectos o cuenta inactiva
         A-->>F: 401 "Correo o contraseña incorrectos"
-        F-->>U: mensaje de error
     else datos correctos
-        A->>A: firmar JWT (sub, rol, exp = 1 h)
         A-->>F: 200 { accessToken, usuario }
         F->>F: guardar sesión en localStorage
     end
 
-    U->>F: acción protegida (ej. cambiar estado de un pedido)
-    F->>A: PUT /api/v1/pedidos/:id + Authorization: Bearer token
-    alt sin token, firma alterada o token vencido
+    U->>F: acción protegida (ej. despachar un pedido)
+    F->>A: PUT /api/v1/pedidos/:id + Bearer token
+    A->>BD: verificar que la cuenta (sub) siga activa
+    alt token ausente, alterado o vencido, o cuenta inactiva
         A-->>F: 401
         F->>F: cerrar sesión y llevar a /login
-    else token válido
-        A->>BD: buscar usuario por id (sub)
-        alt cuenta desactivada
-            A-->>F: 401
-        else rol sin permiso (ej. Cliente)
-            A-->>F: 403 "No tienes permiso para esta acción"
-        else permitido
-            A->>BD: transacción con regla de negocio
-            alt cambio de estado no permitido
-                A-->>F: 409
-            else
-                A-->>F: 200 pedido actualizado
-            end
-        end
+    else rol sin permiso
+        A-->>F: 403
+    else permitido
+        A->>BD: transacción con la regla de negocio
+        A-->>F: 200 actualizado o 409 si la regla no se cumple
     end
 ```
 
@@ -333,102 +281,55 @@ sequenceDiagram
 - RFC 7519, *JSON Web Token (JWT)*: https://www.rfc-editor.org/rfc/rfc7519
 - OWASP, *Password Storage Cheat Sheet*: https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
 - OWASP, *Authentication Cheat Sheet*: https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html
-- OWASP, *SQL Injection Prevention Cheat Sheet* (consultas parametrizadas `$1`): https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
-- Guía 19 y Guía 20 del curso DSY1104.
+- OWASP, *SQL Injection Prevention Cheat Sheet* (consultas parametrizadas): https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
 
 ## Estado del proyecto
 
 | Funcionalidad | Diseñado | Implementado | Probado |
 |---|:---:|:---:|:---:|
-| Tablas `roles` y `usuarios` en PostgreSQL | ✅ | ✅ | ✅ |
-| Inicio de sesión con JWT | ✅ | ✅ | ✅ |
-| Registro de usuarios (rol inicial `Cliente`) | ✅ | ✅ | ✅ |
+| Usuarios y roles en PostgreSQL; login JWT y registro (`Cliente`) | ✅ | ✅ | ✅ |
 | CRUD de usuarios (solo Administrador) | ✅ | ✅ | ✅ |
-| Rutas protegidas: `401` sin token o token inválido, `403` por rol | ✅ | ✅ | ✅ |
-| Un usuario no accede a datos de otro | ✅ | ✅ | ✅ |
-| Despliegue en AWS (RDS + Lambda) | ✅ | ✅ | ✅ |
-| Documentación con Swagger/OpenAPI | ✅ | ✅ | ✅ |
-| Inicio de sesión y registro del frontend conectados a la API | ✅ | ✅ | ✅ |
-| CRUD del catálogo (instrumentos, equipos y accesorios) | ✅ | ✅ | ✅ |
-| Catálogo y gestión de productos del frontend conectados a la API | ✅ | ✅ | ✅ |
-| CRUD de categorías y gestión del frontend conectada a la API | ✅ | ✅ | ✅ |
-| Pedidos: no puede superar el stock (`409`); el cliente ve solo los suyos | ✅ | ✅ | ✅ |
-| Pedidos del frontend (checkout, mis pedidos y panel) conectados a la API | ✅ | ✅ | ✅ |
-| Sesión del frontend: persiste al recargar y se cierra con `401` | ✅ | ✅ | ✅ |
+| Rutas protegidas (`401`/`403`); un usuario no accede a datos de otro | ✅ | ✅ | ✅ |
+| CRUD de productos y categorías | ✅ | ✅ | ✅ |
+| Pedidos: no superan el stock (`409`); el cliente ve solo los suyos | ✅ | ✅ | ✅ |
+| Frontend conectado a la API (sesión, catálogo, checkout, panel) | ✅ | ✅ | ✅ |
+| Despliegue en AWS (RDS + Lambda) y Swagger | ✅ | ✅ | ✅ |
+| Perfil propio (`/usuarios/me`) | ✅ | ✅ | ✅ |
+| Historial de estados y número de seguimiento | ✅ | ✅ | ✅ |
+| Stock crítico | ✅ | ✅ | ✅ |
+| Reportes de ventas | ✅ | ✅ | ✅ |
 
-✅ Hecho · 🟨 En avance · ⬜ Pendiente
+✅ Hecho · 🟨 En avance
 
 ## Pruebas
 
-**Automáticas** (`npm test`, ejecutor de pruebas de Node.js).
-
-`test/categoria.test.js` (sin base de datos, con el repositorio simulado): nombre inválido (`400`), repetido (`409`), reactivación, categoría inexistente (`404`) y eliminación con productos (`409`).
-
-`test/pedido.test.js`:
-
-- Sin base de datos: el límite de cinco unidades se aplica al total del mismo código aunque venga en varias líneas, y la documentación indica el `409` al cancelar fuera de *En preparación*.
-- Con PostgreSQL (se activan al definir `TEST_DATABASE_URL`, con un usuario que pueda crear esquemas; la suite crea y elimina su propio esquema temporal):
-  - Un invitado recibe su comprobante con precio promocional y despacho.
-  - Una compra autenticada usa la identidad del JWT y el cliente solo consulta sus pedidos.
-  - Se rechaza la venta con datos inválidos, producto inexistente o pago simulado rechazado.
-  - Dos compras simultáneas por el último stock solo registran un pedido.
-  - Si falla el descuento de stock, PostgreSQL revierte el pedido y sus ítems.
-  - Solo el Administrador cancela, y una cancelación concurrente repone el inventario una sola vez.
-  - Los pedidos despachados o entregados no se cancelan; el retiro se entrega directamente.
+**Automáticas** (`npm test`, ejecutor de pruebas de Node.js):
+- `test/categoria.test.js` (repositorio simulado): nombre inválido (`400`), repetido (`409`), reactivación, inexistente (`404`) y eliminación con productos (`409`).
+- `test/pedido.test.js`, sin base de datos: límite de 5 unidades por código aunque venga en varias líneas.
+- `test/pedido.test.js`, con PostgreSQL (definir `TEST_DATABASE_URL`; la suite usa un esquema temporal):
+  - Compra como invitado y con cuenta (JWT), con precio promocional y despacho; el cliente solo ve sus pedidos.
+  - Rechazo de datos inválidos, productos inexistentes y pago rechazado.
+  - Dos compras simultáneas por el último stock registran un solo pedido; si falla el descuento, se revierte todo.
+  - Solo el Administrador cancela, el inventario se repone una sola vez y no se cancelan pedidos despachados ni entregados.
   - Volver a aplicar el esquema conserva los datos.
 
-**Manuales** (Postman y Swagger), registradas en la bitácora:
+**Manuales** (Postman, Swagger y frontend):
 
-| Caso | Resultado esperado | Resultado obtenido |
+| Caso | Esperado | Obtenido |
 |---|---|---|
-| Login con datos correctos / incorrectos | `200` con token / `401` genérico | `200` y `401` (16-11, Postman) |
-| Login sin correo o contraseña | `400` | `400` (16-11, Postman) |
-| Registro válido desde EC2 y login con la cuenta creada | `201` y `200` | `201` y `200` (16-11, EC2) |
-| CRUD de usuarios como Administrador; sin token; como Vendedor | `200/201/204`; `401`; `403` | Correcto, incluidos `401` y `403` (19-11, Postman) |
-| CRUD de productos (crear, editar, desactivar; código repetido) | `201/200/204`; `409` | Correcto (24-11, Postman) |
-| CRUD de categorías desde el panel del frontend | Los cambios se guardan en PostgreSQL | Correcto (07-12, local) |
-| Login contra RDS desde el equipo local | `200` | `200` (16-11) |
-
-## Dificultades y próximos pasos
-
-**Dificultades:**
-- Errores `500` al iniciar la API con Docker apagado o con `DB_PASSWORD` vacío en `.env` (`SASL ... password must be a string`). Además, `node --watch` no recarga los cambios del `.env`: hay que reiniciar.
-- Tras cada `git pull` hay que correr `npm install` cuando alguien agrega una dependencia (pasó con `swagger-ui-express`).
-- CORS duplicado al configurarlo en la Function URL de Lambda y en Express: el navegador rechaza la respuesta. Se dejó solo en Express (`CORS_ORIGIN`) y, en el servidor, Caddy reenvía `/api/` en el mismo origen.
-- El primer `JWT_SECRET` quedó en un commit de `.env.example`; se descartó y se generó otro, guardado solo en `.env`.
-- El catálogo del frontend identifica los productos por código (`GA001`) y la API por id numérico: se resolvió con un DTO (`idApi`).
-
-**Próximos pasos (examen transversal):**
-- Llevar a la API el stock crítico, la galería de imágenes, los reportes, el perfil y el historial por usuario, que hoy viven en el frontend.
-- Permitir que el Vendedor vea su propio perfil (hoy `GET /usuarios/:id` es solo para el Administrador).
-
-## Checklist de la Guía 19
-
-- [x] Repo nuevo para el backend; frontend separado.
-- [x] README con proyecto, caso, alcance e integrantes.
-- [x] Enlaces cruzados backend ↔ frontend.
-- [x] Tecnología y ejecución (EC2 o Lambda) justificadas.
-- [x] BD definida y diagrama ER actualizado, sin diccionario de datos.
-- [ ] Diagramas en Drive con enlace directo y acceso de lectura para el docente.
-- [x] Responsabilidades del backend y de cada integrante.
-- [x] Estructura, conexión a datos y endpoints, con su estado real.
-- [x] API documentada con OpenAPI/Swagger y cómo consultarla.
-- [x] Operaciones de la API relacionadas con el frontend.
-- [x] Protección de contraseñas investigada y justificada, sin credenciales reales.
-- [x] Flujo JWT y permisos, separando implementado de pendiente.
-- [x] Diagrama de secuencia propio con casos de rechazo.
-- [x] Pruebas reales registradas, separadas de lo pendiente.
-- [x] Cómo ejecutar/desplegar y comprobar lo construido.
-- [x] Trabajo organizado con próximos pasos claros.
-- [ ] Todos pueden explicar decisiones, código y avance.
-
+| Login correcto / incorrecto / sin datos | `200` / `401` / `400` | Correcto (16-11, Postman) |
+| Registro desde EC2 y login con esa cuenta | `201` y `200` | Correcto (16-11, EC2) |
+| Login contra RDS desde el equipo local | `200` | Correcto (16-11) |
+| CRUD de usuarios como Administrador; sin token; como Vendedor | `200/201/204`; `401`; `403` | Correcto (19-11, Postman) |
+| CRUD de productos; código repetido | `201/200/204`; `409` | Correcto (24-11, Postman) |
+| CRUD de categorías desde el panel | Cambios guardados en PostgreSQL | Correcto (07-12, local) |
 
 ## KaijuApp (DSY1105)
-Por temas de simplicidad, se integró una API independiente (en estricto rigor, otro grupo de endpoints) para la aplicación móvil [KaijuApp](https://github.com/pepestack/KaijuApp), con su propia tabla, roles y tokens JWT, éstos últimos no son intercambiables con los tokens de Sonido Vivo.
 
-La API cuenta con login y CRUD de usuarios en `/api/v1/kaiju`:
-- `POST /api/v1/kaiju/auth/login` (público; errores por campo en `detalles`)
-- `GET|POST /api/v1/kaiju/usuarios`, `GET|PUT|DELETE /api/v1/kaiju/usuarios/:id` (requieren JWT y rol Administrador; DELETE es lógico, o sea que desactiva el usuario y no lo elimina de la base de datos)
+Grupo de endpoints aparte (`/api/v1/kaiju`) para la app móvil [KaijuApp](https://github.com/pepestack/KaijuApp), con sus propios usuarios, roles y tokens JWT (no intercambiables con los de Sonido Vivo).
+
+- `POST /kaiju/auth/login`: público.
+- `GET|POST /kaiju/usuarios` y `GET|PUT|DELETE /kaiju/usuarios/:id`: requieren el token de Kaiju y rol Administrador; el `DELETE` es lógico.
 
 | Correo | Rol | Contraseña |
 |---|---|---|
@@ -436,46 +337,19 @@ La API cuenta con login y CRUD de usuarios en `/api/v1/kaiju`:
 | encargado.kaiju@duoc.cl | Encargado de inventario | 1234 |
 | vendedor.kaiju@duoc.cl | Vendedor | 1234 |
 
-## Documentación (Swagger)
-
-La API está documentada con OpenAPI 3 y se puede probar desde el navegador con Swagger UI.
-
-| Recurso | Local | Desplegado |
-|---|---|---|
-| Swagger UI | http://localhost:3000/api-docs | `https://<url-id>.lambda-url.<region>.on.aws/api-docs` |
-| Especificación JSON | http://localhost:3000/api-docs.json | `https://<url-id>.lambda-url.<region>.on.aws/api-docs.json` |
-
-La documentación incluye estas secciones:
-
-- **Autenticación**: login y registro de Sonido Vivo.
-- **Usuarios**: CRUD de usuarios de Sonido Vivo (solo Administrador).
-- **Productos**: consulta pública y administración del catálogo.
-- **Categorías**: consulta pública y administración de las categorías del catálogo.
-- **Pedidos**: compra, historial, cambios de estado y cancelación.
-- **KaijuApp**: login y CRUD de usuarios de KaijuApp (solo para Administrador de Kaiju).
-
-### Probar rutas protegidas
-
-1. Ejecuta el login que corresponda con **Try it out**:
-   - Sonido Vivo: `POST /api/v1/auth/login` (ej. `admin@duoc.cl` / `1234`).
-   - KaijuApp: `POST /api/v1/kaiju/auth/login` (ej. `admin.kaiju@duoc.cl` / `1234`).
-2. Copia el `accessToken` de la respuesta.
-3. Presiona **Authorize** al inicio de la página, pega el token (sin escribir `Bearer`) y confirma.
-4. Las rutas con candado ya se pueden ejecutar. El token queda guardado aunque se recargue la página.
-
-Recordar que los tokens no son intercambiables entre Sonido Vivo y KaijuApp. Para cambiar de app, vuelve a **Authorize**, cierra la sesión (**Logout**) y pega el otro token.
-
 ## Bitácora
 
+### 2026-12-08
+- **José Calderón**: Agregó el historial de estados de los pedidos y el número de seguimiento al despachar, el stock crítico por producto (con el filtro `?critico=true`) y el reporte de ventas filtrable por fechas en `/api/v1/reportes/ventas`.
+
 ### 2026-12-07
-- **Sebastian Navarro (sebi-nvrro)**: Agregó el CRUD de categorías en `/api/v1/categorias` (lectura pública; crear y editar para Administrador y Vendedor; eliminar solo para Administrador), con su documentación en Swagger y pruebas, y conectó la gestión de categorías del frontend a la API. `schema.sql` carga las categorías iniciales solo si la tabla está vacía.
+- **Sebastian Navarro (sebi-nvrro)**: CRUD de categorías en `/api/v1/categorias` con Swagger y pruebas, y gestión de categorías del frontend conectada a la API.
+- **José Calderón**: Perfil propio con `GET` y `PUT /api/v1/usuarios/me` para cualquier rol con sesión.
 
 ### 2026-11-19
-- **Sebastian Navarro (sebi-nvrro)**: Implementó el CRUD de usuarios en `/api/v1/usuarios` (listar, obtener, crear, modificar y eliminar), protegido con el middleware de autenticación y restringido al rol `Administrador`. Los usuarios se identifican por su RUN, la eliminación es lógica (`activo = false`) y se reutilizan las validaciones del registro, respondiendo `400`, `404` o `409` según corresponda. Verificó en Postman todos los casos, incluidos los `401` y `403`.
-
-- **José Calderón**: Agregó el middleware que verifica el JWT (`401`) y controla los roles (`403`), y la variable `CORS_ORIGIN` para configurar los orígenes permitidos. Cambió las rutas de `/api/v1/usuarios` para identificar al usuario por su `id` en vez del RUN, evitando exponer un dato personal en la URL (logs e historial del navegador); un id no numérico responde `400`.
+- **Sebastian Navarro (sebi-nvrro)**: CRUD de usuarios en `/api/v1/usuarios`, solo para Administrador, con eliminación lógica y validaciones del registro (`400`/`404`/`409`). Lo probó en Postman, incluidos los `401` y `403`.
+- **José Calderón**: Middleware JWT (`401`) y de roles (`403`), y `CORS_ORIGIN`. Cambió las rutas de usuarios para usar el `id` en vez del RUN, así un dato personal no queda expuesto en la URL.
 
 ### 2026-11-16
-- **Sebastian Apablaza**: Implementó `POST /api/v1/auth/registro` usando las validaciones existentes. El backend guarda el usuario en PostgreSQL con la contraseña protegida con bcrypt y asigna el rol `Cliente`. Verificó en EC2 el registro (`201 Created`) y el inicio de sesión con la cuenta creada (`200 OK`).
- 
-- **Sebastian Navarro (sebi-nvrro)**: Configuró la base del proyecto (dependencias, variables de entorno y conexión a PostgreSQL con soporte SSL para RDS), creó las tablas de roles y usuarios, montó el servidor Express con manejo global de errores, implementó el inicio de sesión con JWT y las validaciones del registro (RUN, correo y campos obligatorios), agregó usuarios de prueba con contraseñas hasheadas y dejó la API lista para AWS Lambda con `serverless-http`.
+- **Sebastian Apablaza**: `POST /api/v1/auth/registro` con bcrypt y rol `Cliente`; probado en EC2 (`201` y login `200`).
+- **Sebastian Navarro (sebi-nvrro)**: Base del proyecto (dependencias, entorno, PostgreSQL con SSL para RDS, Express con manejo de errores), tablas de roles y usuarios, login JWT, validaciones del registro, usuarios de prueba y adaptación a Lambda con `serverless-http`.
