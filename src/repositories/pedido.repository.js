@@ -15,6 +15,8 @@ const SELECCIONAR = `
            WHERE i.pedido_id = p.id
          ), '[]'::json) AS items,
          p.seguimiento,
+         -- el token de Webpay no se expone: sirve para confirmar el pago, no para mostrarlo
+         json_build_object('metodo', p.metodo_pago, 'estado', p.pago_estado) AS pago,
          -- quién hizo cada cambio queda en la base, pero no se expone (el cliente no lo necesita)
          COALESCE((
            SELECT json_agg(json_build_object('estado', e.estado, 'fecha', e.creado_en)
@@ -82,9 +84,13 @@ async function bloquearProductos(db, codigos) {
 
 async function crear(db, pedido, items) {
   const { rows: [fila] } = await db.query(
-    `INSERT INTO pedidos (usuario_id, cliente, entrega, subtotal, despacho, total, inventario_descontado)
-     VALUES ($1, $2, $3, $4, $5, $6, TRUE) RETURNING id`,
-    [pedido.usuarioId, pedido.cliente, pedido.entrega, pedido.subtotal, pedido.despacho, pedido.total],
+    `INSERT INTO pedidos (usuario_id, cliente, entrega, subtotal, despacho, total, inventario_descontado,
+                          metodo_pago, pago_estado)
+     VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7::text,
+             CASE WHEN $7::text = 'webpay' THEN 'pendiente' ELSE 'aprobado' END)
+     RETURNING id`,
+    [pedido.usuarioId, pedido.cliente, pedido.entrega, pedido.subtotal, pedido.despacho, pedido.total,
+      pedido.metodoPago],
   );
   await db.query(
     `INSERT INTO pedido_items
@@ -100,10 +106,33 @@ async function crear(db, pedido, items) {
 
 async function bloquearPedido(db, id) {
   const { rows } = await db.query(
-    "SELECT estado, entrega, inventario_descontado FROM pedidos WHERE id = $1 FOR UPDATE",
+    `SELECT estado, entrega, inventario_descontado, pago_estado
+     FROM pedidos WHERE id = $1 FOR UPDATE`,
     [id],
   );
   return rows[0] ?? null;
+}
+
+// Pedido de un pago de Webpay, bloqueado para que dos retornos con el mismo token no se procesen a la vez
+async function bloquearPorTokenPago(db, token) {
+  const { rows } = await db.query(
+    `SELECT id, estado, total, inventario_descontado, pago_estado
+     FROM pedidos WHERE pago_token = $1 AND metodo_pago = 'webpay' FOR UPDATE`,
+    [token],
+  );
+  return rows[0] ?? null;
+}
+
+async function guardarTokenPago(db, id, token) {
+  await db.query("UPDATE pedidos SET pago_token = $2 WHERE id = $1", [id, token]);
+}
+
+// estado: 'aprobado' o 'rechazado'; autorizacion: código que entrega Transbank al aprobar
+async function registrarPago(db, id, estado, autorizacion = null) {
+  await db.query(
+    `UPDATE pedidos SET pago_estado = $2, pago_autorizacion = $3, actualizado_en = NOW() WHERE id = $1`,
+    [id, estado, autorizacion],
+  );
 }
 
 // Al despachar se genera el número de seguimiento: SV + id con 6 dígitos + 4 caracteres al azar
@@ -154,4 +183,5 @@ async function cancelar(db, id, inventarioDescontado, usuarioId) {
 module.exports = {
   listar, buscarPorId, enTransaccion, bloquearProductos, crear,
   bloquearPedido, actualizarEstado, cancelar,
+  bloquearPorTokenPago, guardarTokenPago, registrarPago,
 };

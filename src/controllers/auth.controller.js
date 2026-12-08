@@ -5,6 +5,11 @@ async function iniciarSesion(req, res) {
   res.status(200).json(resultado);
 }
 
+async function iniciarSesionGoogle(req, res) {
+  const resultado = await authService.iniciarSesionGoogle(req.body);
+  res.status(200).json(resultado);
+}
+
 async function registrarUsuario(req, res) {
   const resultado = await authService.registrarUsuario(req.body);
   res.status(201).json(resultado);
@@ -16,4 +21,4 @@ async function obtenerSesion(req, res) {
   res.status(200).json({ usuario: req.usuario });
 }
 
-module.exports = { iniciarSesion, registrarUsuario, obtenerSesion };
+module.exports = { iniciarSesion, iniciarSesionGoogle, registrarUsuario, obtenerSesion };
