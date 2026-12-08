@@ -13,8 +13,24 @@ const SELECCIONAR = `
            ) ORDER BY i.producto_id)
            FROM pedido_items i JOIN productos producto ON producto.id = i.producto_id
            WHERE i.pedido_id = p.id
-         ), '[]'::json) AS items
+         ), '[]'::json) AS items,
+         p.seguimiento,
+         -- quién hizo cada cambio queda en la base, pero no se expone (el cliente no lo necesita)
+         COALESCE((
+           SELECT json_agg(json_build_object('estado', e.estado, 'fecha', e.creado_en)
+                           ORDER BY e.creado_en, e.id)
+           FROM pedido_estados e
+           WHERE e.pedido_id = p.id
+         ), '[]'::json) AS historial
   FROM pedidos p`;
+
+// Deja constancia de un cambio de estado. usuarioId: quién lo hizo (null = invitado)
+async function registrarEstado(db, pedidoId, estado, usuarioId) {
+  await db.query(
+    "INSERT INTO pedido_estados (pedido_id, estado, usuario_id) VALUES ($1, $2, $3)",
+    [pedidoId, estado, usuarioId ?? null],
+  );
+}
 
 async function listar(usuarioId) {
   const { rows } = await pool.query(
@@ -78,6 +94,7 @@ async function crear(db, pedido, items) {
       items.map(i => i.precio), items.map(i => i.nombre), items.map(i => i.codigo)],
   );
   await ajustarStock(db, fila.id, -1);
+  await registrarEstado(db, fila.id, "pendiente", pedido.usuarioId);
   return buscarPorId(fila.id, null, db);
 }
 
@@ -89,11 +106,22 @@ async function bloquearPedido(db, id) {
   return rows[0] ?? null;
 }
 
-async function actualizarEstado(db, id, estado) {
+// Al despachar se genera el número de seguimiento: SV + id con 6 dígitos + 4 caracteres al azar
+// (ej. SV000012-4F9A). El id lo hace único; si ya tenía uno, se conserva.
+async function actualizarEstado(db, id, estado, usuarioId) {
   await db.query(
-    "UPDATE pedidos SET estado = $2, actualizado_en = NOW() WHERE id = $1",
+    `UPDATE pedidos SET
+       estado = $2::text,
+       actualizado_en = NOW(),
+       seguimiento = CASE
+         WHEN $2::text = 'enviado' AND seguimiento IS NULL
+           THEN 'SV' || lpad(id::text, 6, '0') || '-' || upper(substr(md5(random()::text), 1, 4))
+         ELSE seguimiento
+       END
+     WHERE id = $1`,
     [id, estado],
   );
+  await registrarEstado(db, id, estado, usuarioId);
   return buscarPorId(id, null, db);
 }
 
@@ -105,7 +133,7 @@ async function ajustarStock(db, id, factor) {
   );
 }
 
-async function cancelar(db, id, inventarioDescontado) {
+async function cancelar(db, id, inventarioDescontado, usuarioId) {
   if (inventarioDescontado) {
     // Mismo orden de bloqueo que al comprar para evitar interbloqueos.
     await db.query(
@@ -120,6 +148,7 @@ async function cancelar(db, id, inventarioDescontado) {
      WHERE id = $1`,
     [id],
   );
+  await registrarEstado(db, id, "cancelado", usuarioId);
 }
 
 module.exports = {

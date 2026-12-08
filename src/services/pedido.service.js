@@ -19,7 +19,12 @@ const ESTADOS_ACTUALIZABLES = new Map([
 
 const esObjeto = (valor) => valor !== null && typeof valor === "object" && !Array.isArray(valor);
 const texto = (valor) => typeof valor === "string" ? valor.trim() : "";
-const presentar = (pedido) => ({ ...pedido, estado: ESTADOS[pedido.estado] });
+// La base guarda los estados internos (pendiente, enviado...); la API responde con los nombres visibles
+const presentar = (pedido) => ({
+  ...pedido,
+  estado: ESTADOS[pedido.estado],
+  historial: (pedido.historial ?? []).map((cambio) => ({ ...cambio, estado: ESTADOS[cambio.estado] })),
+});
 
 function leerContacto(valor) {
   const nombre = texto(valor?.nombre);
@@ -107,7 +112,8 @@ async function obtener(id, usuario) {
   return presentar(pedido);
 }
 
-async function actualizar(id, cuerpo) {
+// usuarioId: quien hace el cambio (Vendedor o Administrador), queda en el historial
+async function actualizar(id, cuerpo, usuarioId = null) {
   const idValido = parsearId(id);
   const estado = ESTADOS_ACTUALIZABLES.get(cuerpo?.estado);
   if (!estado) throw errorHttp(400, "El estado debe ser Despachado o Entregado");
@@ -122,19 +128,19 @@ async function actualizar(id, cuerpo) {
     if (estado !== siguiente)
       throw errorHttp(409, "El pedido no puede pasar a ese estado");
 
-    return presentar(await pedidos.actualizarEstado(db, idValido, estado));
+    return presentar(await pedidos.actualizarEstado(db, idValido, estado, usuarioId));
   });
 }
 
-async function cancelar(id) {
+async function cancelar(id, usuarioId = null) {
   const idValido = parsearId(id);
   return pedidos.enTransaccion(async (db) => {
     const pedido = await pedidos.bloquearPedido(db, idValido);
     if (!pedido) throw errorHttp(404, "Pedido no encontrado");
     if (pedido.estado !== "pendiente")
       throw errorHttp(409, "Solo se pueden cancelar pedidos En preparación");
-    await pedidos.cancelar(db, idValido, pedido.inventario_descontado);
+    await pedidos.cancelar(db, idValido, pedido.inventario_descontado, usuarioId);
   });
 }
 
-module.exports = { crear, listar, obtener, actualizar, cancelar };
+module.exports = { crear, listar, obtener, actualizar, cancelar, ESTADOS };

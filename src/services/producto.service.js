@@ -25,6 +25,8 @@ function normalizar(cuerpo) {
     stock: cuerpo.stock,
     imagen: opcional(limpiar(cuerpo.imagen)),
     precioPromocional: opcional(cuerpo.precioPromocional),
+    // null: al crear se usa el valor por defecto y al editar se conserva el actual
+    stockCritico: opcional(cuerpo.stockCritico),
     actualizadoEn: cuerpo.actualizadoEn,
   };
 }
@@ -47,6 +49,11 @@ function validar(d, { conVersion }) {
     errores.precio = `El precio debe ser un entero entre 0 y ${PRECIO_MAXIMO}`;
   if (!Number.isInteger(d.stock) || d.stock < 0 || d.stock > STOCK_MAXIMO)
     errores.stock = `El stock debe ser un entero entre 0 y ${STOCK_MAXIMO}`;
+  if (
+    d.stockCritico !== null &&
+    (!Number.isInteger(d.stockCritico) || d.stockCritico < 0 || d.stockCritico > STOCK_MAXIMO)
+  )
+    errores.stockCritico = `El stock crítico debe ser un entero entre 0 y ${STOCK_MAXIMO}`;
   if (d.imagen !== null && !textoValido(d.imagen, 500))
     errores.imagen = "Imagen de máximo 500 caracteres";
   // Una promoción igual o mayor al precio no se cobraría: se rechaza para no confundir.
@@ -84,8 +91,11 @@ function traducirError(error) {
   return error;
 }
 
-async function listar() {
-  return productos.listar();
+// critico: valor del query string; "true" deja solo los productos en su stock crítico o por debajo
+async function listar(critico) {
+  if (critico !== undefined && critico !== "true" && critico !== "false")
+    throw errorHttp(400, "El parámetro critico debe ser true o false", { critico: "Usa true o false" });
+  return productos.listar({ soloCriticos: critico === "true" });
 }
 
 async function obtener(id) {

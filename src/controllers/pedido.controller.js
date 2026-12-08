@@ -13,11 +13,11 @@ async function obtener(req, res) {
 }
 
 async function actualizar(req, res) {
-  res.status(200).json(await pedidoService.actualizar(req.params.id, req.body));
+  res.status(200).json(await pedidoService.actualizar(req.params.id, req.body, req.usuario.id));
 }
 
 async function cancelar(req, res) {
-  await pedidoService.cancelar(req.params.id);
+  await pedidoService.cancelar(req.params.id, req.usuario.id);
   res.status(204).end();
 }
 

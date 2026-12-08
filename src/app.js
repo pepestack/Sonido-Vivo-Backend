@@ -7,6 +7,7 @@ const kaijuRoutes = require("./routes/kaiju.routes");
 const productoRoutes = require("./routes/producto.routes");
 const categoriaRoutes = require("./routes/categoria.routes");
 const pedidoRoutes = require("./routes/pedido.routes");
+const reporteRoutes = require("./routes/reporte.routes");
 const swaggerUi = require("swagger-ui-express");
 const openapi = require("./docs/openapi");
 
@@ -19,6 +20,7 @@ app.use("/api/v1/usuarios", usuarioRoutes);
 app.use("/api/v1/productos", productoRoutes);
 app.use("/api/v1/categorias", categoriaRoutes);
 app.use("/api/v1/pedidos", pedidoRoutes);
+app.use("/api/v1/reportes", reporteRoutes);
 app.use("/api/v1/kaiju", kaijuRoutes);
 app.get("/api-docs.json", (req, res) => res.json(openapi));
 app.use(

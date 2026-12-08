@@ -21,4 +21,14 @@ async function eliminar(req, res) {
   res.status(204).end();
 }
 
-module.exports = { listar, obtener, crear, actualizar, eliminar };
+async function obtenerPerfil(req, res) {
+  res.status(200).json(await usuarioService.obtenerPerfil(req.usuario));
+}
+
+async function actualizarPerfil(req, res) {
+  res.status(200).json(await usuarioService.actualizarPerfil(req.usuario, req.body));
+}
+
+module.exports = {
+  listar, obtener, crear, actualizar, eliminar, obtenerPerfil, actualizarPerfil,
+};

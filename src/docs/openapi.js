@@ -70,6 +70,7 @@ const ejemploProducto = {
   categoria: "Micrófonos",
   precio: 399990,
   stock: 4,
+  stockCritico: 2,
   imagen: null,
 };
 
@@ -153,7 +154,11 @@ module.exports = {
   servers: [{ url: config.urlApi, description: "Servidor actual" }],
   tags: [
     { name: "Autenticación", description: "Inicio de sesión y registro" },
-    { name: "Usuarios", description: "CRUD de usuarios (solo Administrador)" },
+    {
+      name: "Usuarios",
+      description:
+        "CRUD de usuarios (solo Administrador). /usuarios/me: perfil propio, para cualquier rol.",
+    },
     {
       name: "Productos",
       description:
@@ -169,6 +174,10 @@ module.exports = {
     {
       name: "Pedidos",
       description: "Compra como invitado o con sesión, consulta del historial y gestión de estados.",
+    },
+    {
+      name: "Reportes",
+      description: "Ventas por período, calculadas en el servidor (Administrador y Vendedor).",
     },
     {
       name: "KaijuApp",
@@ -265,6 +274,34 @@ module.exports = {
         },
       },
     },
+    "/api/v1/usuarios/me": {
+      get: {
+        tags: ["Usuarios"],
+        summary: "Obtiene el perfil de quien tiene la sesión (cualquier rol)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok("Perfil propio", ref("Usuario")),
+          401: respuestas[401],
+        },
+      },
+      put: {
+        tags: ["Usuarios"],
+        summary: "Modifica los datos personales de quien tiene la sesión (cualquier rol)",
+        description:
+          "Se envían todos los datos personales. El rol, `activo`, el RUN y la contraseña " +
+          "no se modifican aunque vengan en el cuerpo: un usuario no puede cambiar su propio rol.",
+        security: [{ bearerAuth: [] }],
+        requestBody: json(ref("DatosUsuario"), ejemploUsuario),
+        responses: {
+          200: ok("Perfil actualizado", ref("Usuario")),
+          400: respuestas[400],
+          401: respuestas[401],
+          409: error("El correo ya pertenece a otra cuenta", {
+            error: "El correo ya está registrado",
+          }),
+        },
+      },
+    },
     "/api/v1/usuarios/{id}": {
       parameters: [parametroId],
       get: {
@@ -323,8 +360,26 @@ module.exports = {
       get: {
         tags: ["Productos"],
         summary: "Lista los productos activos del catálogo",
+        description:
+          "Público. Con critico=true lista solo los productos con stock igual o menor a su " +
+          "stockCritico; ese filtro exige token de Administrador o Vendedor.",
+        parameters: [
+          {
+            name: "critico",
+            in: "query",
+            required: false,
+            schema: { type: "string", enum: ["true", "false"] },
+            description: "true = solo productos en stock crítico (requiere Administrador o Vendedor)",
+          },
+        ],
         responses: {
           200: ok("Listado de productos", { type: "array", items: ref("Producto") }),
+          400: error("Valor de critico inválido", {
+            error: "El parámetro critico debe ser true o false",
+            detalles: { critico: "Usa true o false" },
+          }),
+          401: respuestas[401],
+          403: respuestas[403],
         },
       },
       post: {
@@ -520,7 +575,8 @@ module.exports = {
         description:
           "Administrador o Vendedor. Para un despacho, el pedido pasa de En preparación a Despachado " +
           "y luego a Entregado. Para un retiro, pasa directamente de En preparación a Entregado. " +
-          "Los pedidos Cancelados y Entregados son terminales.",
+          "Los pedidos Cancelados y Entregados son terminales. Cada cambio queda en `historial`; " +
+          "al pasar a Despachado se genera el número de `seguimiento`.",
         security: [{ bearerAuth: [] }],
         requestBody: json(
           {
@@ -556,6 +612,44 @@ module.exports = {
           409: error("El pedido no está En preparación", {
             error: "Solo se pueden cancelar pedidos En preparación",
           }),
+        },
+      },
+    },
+    "/api/v1/reportes/ventas": {
+      get: {
+        tags: ["Reportes"],
+        summary: "Resumen de ventas de un período",
+        description:
+          "Administrador y Vendedor. Fechas AAAA-MM-DD en hora de Chile, ambas incluidas; " +
+          "un pedido cuenta para el día en que se hizo. Sin fechas: los últimos 30 días. " +
+          "Solo con desde: hasta hoy. Solo con hasta: los 30 días que terminan ese día. " +
+          "Máximo 366 días. Los pedidos cancelados cuentan en pedidos y porEstado, " +
+          "pero no en el total vendido, las unidades, los más vendidos ni las ventas por día.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: "desde",
+            in: "query",
+            required: false,
+            schema: { type: "string", format: "date" },
+            example: "2026-11-01",
+          },
+          {
+            name: "hasta",
+            in: "query",
+            required: false,
+            schema: { type: "string", format: "date" },
+            example: "2026-11-30",
+          },
+        ],
+        responses: {
+          200: ok("Reporte del período", ref("ReporteVentas")),
+          400: error("Fecha inválida, desde posterior a hasta o rango de más de 366 días", {
+            error: "Revisa el rango de fechas",
+            detalles: { desde: "La fecha desde no puede ser posterior a hasta" },
+          }),
+          401: respuestas[401],
+          403: respuestas[403],
         },
       },
     },
@@ -723,12 +817,68 @@ module.exports = {
             nullable: true,
             description: "Precio de oferta en CLP; debe ser menor que precio. null = sin promoción",
           },
+          stockCritico: {
+            type: "integer",
+            minimum: 0,
+            maximum: 1000000,
+            nullable: true,
+            description:
+              "Con stock igual o menor el producto aparece en el listado crítico. " +
+              "Si se omite: 3 al crear; al editar se conserva el actual",
+          },
           actualizadoEn: {
             type: "string",
             format: "date-time",
             description:
               "Solo en PUT y obligatorio: el actualizadoEn recibido al leer el producto. " +
               "Si el producto cambió desde entonces (otra edición o una venta) responde 409.",
+          },
+        },
+      },
+      ReporteVentas: {
+        type: "object",
+        properties: {
+          desde: { type: "string", format: "date", example: "2026-11-01" },
+          hasta: { type: "string", format: "date", example: "2026-11-30" },
+          resumen: {
+            type: "object",
+            properties: {
+              pedidos: { type: "integer", description: "Todos los pedidos del período, también los cancelados" },
+              pedidosVigentes: { type: "integer", description: "Pedidos no cancelados" },
+              totalVendido: { type: "integer", description: "Suma del total de los pedidos no cancelados (CLP)" },
+              ticketPromedio: { type: "integer", description: "totalVendido / pedidosVigentes, redondeado" },
+              unidadesVendidas: { type: "integer" },
+            },
+          },
+          porEstado: {
+            type: "object",
+            additionalProperties: { type: "integer" },
+            example: { "En preparación": 2, Confirmado: 0, Despachado: 1, Entregado: 4, Cancelado: 1 },
+          },
+          masVendidos: {
+            type: "array",
+            description: "Los 5 productos con más unidades vendidas",
+            items: {
+              type: "object",
+              properties: {
+                codigo: { type: "string" },
+                nombre: { type: "string" },
+                unidades: { type: "integer" },
+                monto: { type: "integer", description: "Unidades por el precio cobrado (CLP)" },
+              },
+            },
+          },
+          ventasPorDia: {
+            type: "array",
+            description: "Un registro por cada día del período, también los días sin ventas",
+            items: {
+              type: "object",
+              properties: {
+                fecha: { type: "string", format: "date" },
+                pedidos: { type: "integer" },
+                total: { type: "integer" },
+              },
+            },
           },
         },
       },
@@ -749,6 +899,7 @@ module.exports = {
             description: "Precio que se cobra: la promoción si existe y es menor, si no el precio",
           },
           stock: { type: "integer" },
+          stockCritico: { type: "integer", description: "Nivel de stock que marca el producto como crítico" },
           imagen: { type: "string", nullable: true },
           actualizadoEn: {
             type: "string",
@@ -805,6 +956,26 @@ module.exports = {
                 nombre: { type: "string" },
                 precio: dinero,
                 cantidad: { type: "integer", minimum: 1 },
+              },
+            },
+          },
+          seguimiento: {
+            type: "string",
+            nullable: true,
+            description: "Número de seguimiento del despacho; se genera al pasar a Despachado. Null en retiros.",
+            example: "SV000012-4F9A",
+          },
+          historial: {
+            type: "array",
+            description: "Cambios de estado, del más antiguo al más reciente",
+            items: {
+              type: "object",
+              properties: {
+                estado: {
+                  type: "string",
+                  enum: ["En preparación", "Confirmado", "Despachado", "Entregado", "Cancelado"],
+                },
+                fecha: { type: "string", format: "date-time" },
               },
             },
           },
