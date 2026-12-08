@@ -1,7 +1,7 @@
 const productoService = require("../services/producto.service");
 
 async function listar(req, res) {
-  res.status(200).json(await productoService.listar());
+  res.status(200).json(await productoService.listar(req.query.critico));
 }
 
 async function obtener(req, res) {

@@ -74,6 +74,24 @@ ALTER TABLE productos
   ADD COLUMN IF NOT EXISTS precio_final INTEGER
   GENERATED ALWAYS AS (LEAST(precio, COALESCE(precio_promocional, precio))) STORED;
 
+-- Stock crítico: con stock igual o menor el producto aparece en "Productos críticos".
+-- Se agrega una sola vez: al crear la columna, los productos del catálogo que no usan
+-- el valor por defecto (3) reciben el suyo; si ya existe no se toca lo que editó el admin.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'productos' AND column_name = 'stock_critico'
+  ) THEN
+    ALTER TABLE productos
+      ADD COLUMN stock_critico INTEGER NOT NULL DEFAULT 3 CHECK (stock_critico >= 0);
+    UPDATE productos p SET stock_critico = v.stock_critico
+    FROM (VALUES ('GA001', 2), ('BA001', 2), ('MI002', 2), ('MI004', 2), ('AC006', 5), ('AC007', 5))
+      AS v (codigo, stock_critico)
+    WHERE p.codigo = v.codigo;
+  END IF;
+END $$;
+
 -- Pedidos de clientes e invitados. El total se calcula en el servidor.
 CREATE TABLE IF NOT EXISTS pedidos (
   id             SERIAL PRIMARY KEY,

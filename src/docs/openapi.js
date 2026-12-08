@@ -70,6 +70,7 @@ const ejemploProducto = {
   categoria: "Micrófonos",
   precio: 399990,
   stock: 4,
+  stockCritico: 2,
   imagen: null,
 };
 
@@ -355,8 +356,26 @@ module.exports = {
       get: {
         tags: ["Productos"],
         summary: "Lista los productos activos del catálogo",
+        description:
+          "Público. Con critico=true lista solo los productos con stock igual o menor a su " +
+          "stockCritico; ese filtro exige token de Administrador o Vendedor.",
+        parameters: [
+          {
+            name: "critico",
+            in: "query",
+            required: false,
+            schema: { type: "string", enum: ["true", "false"] },
+            description: "true = solo productos en stock crítico (requiere Administrador o Vendedor)",
+          },
+        ],
         responses: {
           200: ok("Listado de productos", { type: "array", items: ref("Producto") }),
+          400: error("Valor de critico inválido", {
+            error: "El parámetro critico debe ser true o false",
+            detalles: { critico: "Usa true o false" },
+          }),
+          401: respuestas[401],
+          403: respuestas[403],
         },
       },
       post: {
@@ -756,6 +775,15 @@ module.exports = {
             nullable: true,
             description: "Precio de oferta en CLP; debe ser menor que precio. null = sin promoción",
           },
+          stockCritico: {
+            type: "integer",
+            minimum: 0,
+            maximum: 1000000,
+            nullable: true,
+            description:
+              "Con stock igual o menor el producto aparece en el listado crítico. " +
+              "Si se omite: 3 al crear; al editar se conserva el actual",
+          },
           actualizadoEn: {
             type: "string",
             format: "date-time",
@@ -782,6 +810,7 @@ module.exports = {
             description: "Precio que se cobra: la promoción si existe y es menor, si no el precio",
           },
           stock: { type: "integer" },
+          stockCritico: { type: "integer", description: "Nivel de stock que marca el producto como crítico" },
           imagen: { type: "string", nullable: true },
           actualizadoEn: {
             type: "string",

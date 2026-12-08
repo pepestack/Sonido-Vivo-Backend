@@ -2,8 +2,9 @@ SET client_encoding = 'UTF8';
 -- Catálogo inicial de Sonido Vivo (51 productos).
 -- Ejecutar después de schema.sql. Se puede ejecutar varias veces: los códigos
 -- que ya existen se omiten (no sobrescribe precios ni stock modificados).
-INSERT INTO productos (codigo, categoria_id, nombre, marca, modelo, stock, precio, descripcion, precio_promocional)
-SELECT v.codigo, c.id, v.nombre, v.marca, v.modelo, v.stock, v.precio, v.descripcion, v.precio_promocional
+INSERT INTO productos (codigo, categoria_id, nombre, marca, modelo, stock, precio, descripcion, precio_promocional, stock_critico)
+SELECT v.codigo, c.id, v.nombre, v.marca, v.modelo, v.stock, v.precio, v.descripcion, v.precio_promocional,
+       COALESCE(sc.stock_critico, 3)
 FROM (VALUES
   ('GA001', 'Guitarras Acústicas', 'Guitarra Acústica Folk', 'Yamaha', 'F310', 8, 129990, 'Tapa de abeto, aros y fondo de meranti. Ideal para iniciantes.', 109990),
   ('GA002', 'Guitarras Acústicas', 'Guitarra Acústica Dreadnought', 'Fender', 'CD-60S', 5, 189990, 'Tapa de abeto macizo, brazo de caoba. Sonido cálido y proyectado.', NULL),
@@ -67,4 +68,7 @@ FROM (VALUES
   ('ES005', 'Estudio y Grabación', 'Pop Filter para Micrófono', 'Sennheiser', 'MZP 40', 8, 14990, 'Doble malla, brazo flexible con clip.', NULL)
 ) AS v (codigo, categoria, nombre, marca, modelo, stock, precio, descripcion, precio_promocional)
 JOIN categorias c ON c.nombre = v.categoria
+-- stock crítico distinto del valor por defecto (3)
+LEFT JOIN (VALUES ('GA001', 2), ('BA001', 2), ('MI002', 2), ('MI004', 2), ('AC006', 5), ('AC007', 5))
+  AS sc (codigo, stock_critico) ON sc.codigo = v.codigo
 ON CONFLICT (codigo) DO NOTHING;
