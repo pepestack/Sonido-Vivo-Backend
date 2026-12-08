@@ -15,7 +15,7 @@
 
 ## Descripción
 
-API REST del [frontend de Sonido Vivo](https://github.com/pepestack/Sonido-Vivo), una tienda **ficticia** de instrumentos musicales y equipos de sonido de Viña del Mar. Gestiona usuarios y roles con JWT, el catálogo y sus categorías, los pedidos con control de stock (*un pedido no puede superar el stock disponible*, `409`), el stock crítico y los reportes de ventas. Usa PostgreSQL y corre como servidor local o en AWS Lambda.
+API REST del [frontend de Sonido Vivo](https://github.com/pepestack/Sonido-Vivo), una tienda **ficticia** de instrumentos musicales y equipos de sonido de Viña del Mar. Gestiona usuarios y roles con JWT, el catálogo y sus categorías, los pedidos con control de stock (*un pedido no puede superar el stock disponible*, `409`), el stock crítico y los reportes de ventas. Permite iniciar sesión con Google y pagar con Webpay Plus (ambiente de integración de Transbank). Usa PostgreSQL y corre como servidor local o en AWS Lambda.
 
 ### Integrantes (Grupo 1 – Vio Coders)
 - José Calderón (jv.calderon@duocuc.cl)
@@ -85,6 +85,8 @@ Los tokens de Sonido Vivo y KaijuApp no son intercambiables: para cambiar de app
 | Mismo código local y en Lambda | `serverless-http` | `lambda.js` envuelve la misma app que levanta `server.js`. |
 | Base de datos local | PostgreSQL en Docker | Cada integrante tiene su propia base sin instalar PostgreSQL. |
 | Frontend en el servidor | EC2 + Caddy | Caddy sirve el build de React y reenvía `/api/` a Lambda: mismo origen, sin problemas de CORS. |
+| Inicio de sesión con Google | `google-auth-library` | Verifica en el servidor el ID token de Google (firma, emisor, vencimiento y audiencia) antes de emitir el JWT propio. |
+| Pagos | Webpay Plus (`transbank-sdk`, integración) | Pasarela chilena estándar; el ambiente de pruebas no cobra dinero real y sus credenciales vienen en el SDK. |
 | Documentación | OpenAPI 3 + Swagger UI | `src/docs/openapi.js`, publicada en `/api-docs`. |
 
 ## Diseño de datos
@@ -174,6 +176,7 @@ git clone https://github.com/pepestack/Sonido-Vivo-Backend.git
 cd Sonido-Vivo-Backend
 npm install
 cp .env.example .env        # completar la conexión y JWT_SECRET (obligatorio); DB_SSL=true para RDS
+                            # Webpay: API_URL (URL pública de la API) y FRONTEND_URL; Google: GOOGLE_CLIENT_ID
 
 # Base de datos: con Docker (crea las tablas y carga el catálogo)...
 docker compose up -d
@@ -195,6 +198,8 @@ Todas las rutas parten de `/api/v1`. Las rutas protegidas requieren `Authorizati
 |---|---|---|---|
 | `POST` | `/auth/login` | Público | Inicia sesión y devuelve un JWT |
 | `POST` | `/auth/registro` | Público | Registra un usuario con rol `Cliente` |
+| `POST` | `/auth/google` | Público | Inicia sesión con el ID token de Google; `404` con nombre y correo si la cuenta no existe (para completar el registro) |
+| `GET`/`POST` | `/pagos/webpay/retorno` | Público | Retorno de Webpay: confirma el pago con Transbank y redirige a `/pago/resultado` del frontend |
 | `GET` | `/auth/sesion` | Con sesión | Devuelve el id y el rol del token; `401` si venció o la cuenta se desactivó |
 
 | Recurso | `GET` | `POST` | `PUT` | `DELETE` |
@@ -226,9 +231,10 @@ Todas las rutas parten de `/api/v1`. Las rutas protegidas requieren `Authorizati
 - Categorías: el nombre es único sin distinguir tildes ni mayúsculas ("Baterias" = "Baterías", `409`). No se elimina una categoría con productos activos (`409`). Al renombrarla, sus productos se mantienen.
 
 **Pedidos**
-- Cada pedido recibe `items` con `codigo` y `cantidad` (máx. 5 unidades por código). El servidor calcula el total con el precio final más $6.767 CLP de despacho; el retiro en tienda es gratuito. `pagoSimulado` acepta `aprobado` o `rechazado`. El invitado recibe el comprobante en la respuesta `201`.
+- Cada pedido recibe `items` con `codigo` y `cantidad` (máx. 5 unidades por código). El servidor calcula el total con el precio final más $6.767 CLP de despacho; el retiro en tienda es gratuito. `metodoPago` acepta `simulado` (por defecto; `pagoSimulado` acepta `aprobado` o `rechazado`) o `webpay`. El invitado recibe el comprobante en la respuesta `201`.
 - Estados: *En preparación → Despachado → Entregado*; el retiro en tienda pasa directo a *Entregado*. `PUT` acepta solo el siguiente estado (`409` si no corresponde).
 - Al despachar se genera un número de seguimiento (ej. `SV000012-4F9A`). Cada cambio queda en `historial` (`estado`, `fecha`) y guarda internamente quién lo hizo.
+- **Webpay:** el pedido se crea con el pago `pendiente` y la respuesta trae `pago.url` y `pago.token` para redirigir a Webpay. Al volver, el pago se confirma con Transbank (nunca con los datos de la URL) y se verifica el monto; si se rechaza o se anula, el pedido se cancela y el stock se repone. Sin pago aprobado no se despacha (`409`).
 - `DELETE` solo cancela pedidos *En preparación* y repone el stock en la misma transacción; en otro estado responde `409`.
 
 **Reportes:** `GET /reportes/ventas?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` (por defecto, los últimos 30 días; máx. 366; hora de Chile) devuelve un resumen (pedidos, total vendido, ticket promedio, unidades), los pedidos por estado, los 5 productos más vendidos y las ventas por día. Los pedidos cancelados no cuentan como venta.
@@ -243,6 +249,7 @@ Todas las rutas parten de `/api/v1`. Las rutas protegidas requieren `Authorizati
 ### JWT y permisos
 - Firmado con **HS256** y `JWT_SECRET`. Incluye `sub` (id), `rol`, `iss` (`sonido-vivo-api`), `aud` (`sonido-vivo-web`) y `exp` (`JWT_EXPIRA`, por defecto **1 hora**).
 - En cada ruta protegida, `middlewares/autenticacion.js` comprueba la firma, el emisor, la vigencia, que la cuenta siga activa y el rol; si algo falla, responde `401` o `403`.
+- **Google:** `POST /auth/google` solo acepta un ID token verificado con `GOOGLE_CLIENT_ID` y un correo confirmado por Google; luego responde el mismo JWT que el login con contraseña.
 - Al registrarse, el servidor asigna `Cliente`; solo el Administrador asigna o cambia roles.
 
 ```mermaid
@@ -298,6 +305,8 @@ sequenceDiagram
 | Historial de estados y número de seguimiento | ✅ | ✅ | ✅ |
 | Stock crítico | ✅ | ✅ | ✅ |
 | Reportes de ventas | ✅ | ✅ | ✅ |
+| Inicio de sesión con Google | ✅ | ✅ | ✅ |
+| Pago con Webpay Plus (integración) | ✅ | ✅ | ✅ |
 
 ✅ Hecho · 🟨 En avance
 
@@ -340,6 +349,7 @@ Grupo de endpoints aparte (`/api/v1/kaiju`) para la app móvil [KaijuApp](https:
 ## Bitácora
 
 ### 2026-12-08
+- **José Calderón**: Inicio de sesión con Google (`POST /api/v1/auth/google`) y pago con Webpay Plus en ambiente de integración (`metodoPago: "webpay"` y retorno en `/api/v1/pagos/webpay/retorno`).
 - **José Calderón**: Agregó el historial de estados de los pedidos y el número de seguimiento al despachar, el stock crítico por producto (con el filtro `?critico=true`) y el reporte de ventas filtrable por fechas en `/api/v1/reportes/ventas`.
 
 ### 2026-12-07
