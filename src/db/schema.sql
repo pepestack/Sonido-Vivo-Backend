@@ -158,6 +158,17 @@ WHERE NOT EXISTS (SELECT 1 FROM pedido_estados e WHERE e.pedido_id = p.id)
   AND (cambio.orden = 1 OR p.estado <> 'pendiente')
 ORDER BY p.id, cambio.orden;
 
+-- Pago del pedido: "simulado" (formulario de tarjeta de prueba, se aprueba al comprar) o
+-- "webpay" (Transbank Webpay Plus en ambiente de integración: queda pendiente hasta que
+-- Webpay devuelve al comprador). Los pedidos anteriores quedan como simulados y aprobados.
+ALTER TABLE pedidos
+  ADD COLUMN IF NOT EXISTS metodo_pago VARCHAR(20) NOT NULL DEFAULT 'simulado'
+    CHECK (metodo_pago IN ('simulado', 'webpay')),
+  ADD COLUMN IF NOT EXISTS pago_estado VARCHAR(20) NOT NULL DEFAULT 'aprobado'
+    CHECK (pago_estado IN ('pendiente', 'aprobado', 'rechazado')),
+  ADD COLUMN IF NOT EXISTS pago_token VARCHAR(64) UNIQUE,
+  ADD COLUMN IF NOT EXISTS pago_autorizacion VARCHAR(10);
+
 -- ===== KaijuApp (DSY1105) =====
 -- Usuarios de KaijuApp, separados de los de Sonido Vivo (otros roles y otros datos).
 CREATE TABLE IF NOT EXISTS kaiju_roles (

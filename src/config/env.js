@@ -7,6 +7,15 @@ module.exports = {
   corsOrigen: process.env.CORS_ORIGIN || "http://localhost:5173",
   // URL base que usa Swagger para "Try it out" (ej. la URL de API Gateway con su stage).
   urlApi: process.env.API_URL || "/",
+  // Webpay devuelve al comprador a la API (necesita una dirección completa) y la API lo lleva al frontend.
+  urlPublicaApi: /^https?:\/\//.test(process.env.API_URL ?? "")
+    ? process.env.API_URL.replace(/\/+$/, "")
+    : `http://localhost:${Number(process.env.PORT) || 3000}`,
+  urlFrontend: (process.env.FRONTEND_URL || (process.env.CORS_ORIGIN || "http://localhost:5173").split(",")[0])
+    .trim()
+    .replace(/\/+$/, ""),
+  // ID de cliente OAuth (tipo "Aplicación web") de Google Cloud; vacío = "Continuar con Google" desactivado
+  googleClientId: (process.env.GOOGLE_CLIENT_ID || "").trim(),
   db: {
     ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
     host: process.env.DB_HOST,

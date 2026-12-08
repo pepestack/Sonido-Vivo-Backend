@@ -206,6 +206,32 @@ module.exports = {
         },
       },
     },
+    "/api/v1/auth/google": {
+      post: {
+        tags: ["Autenticación"],
+        summary: "Inicia sesión con una cuenta de Google",
+        description:
+          "Recibe el ID token (`credential`) que entrega el botón de Google Identity Services y lo verifica " +
+          "contra `GOOGLE_CLIENT_ID`. Si existe una cuenta activa con ese correo, responde igual que " +
+          "`/auth/login`. Si no existe, responde 404 con nombre, apellido y correo en `detalles` " +
+          "para completar el registro. No se prueba desde aquí: el token solo lo entrega Google en el navegador.",
+        requestBody: json(ref("GoogleLoginRequest"), { credential: "eyJhbGciOiJSUzI1NiIs..." }),
+        responses: {
+          200: ok("Sesión iniciada", ref("LoginResponse")),
+          400: error("Falta la credencial", { error: "Falta la credencial de Google" }),
+          401: error("Token inválido o vencido, correo no verificado o cuenta inactiva", {
+            error: "No se pudo verificar la cuenta de Google",
+          }),
+          404: error("No hay una cuenta con ese correo", {
+            error: "No hay una cuenta con ese correo: completa tu registro",
+            detalles: { nombre: "Ana", apellido: "Pérez", correo: "ana.perez@gmail.com" },
+          }),
+          503: error("GOOGLE_CLIENT_ID no está configurado en el servidor", {
+            error: "El inicio de sesión con Google no está configurado",
+          }),
+        },
+      },
+    },
     "/api/v1/auth/registro": {
       post: {
         tags: ["Autenticación"],
@@ -526,7 +552,11 @@ module.exports = {
           "Sin encabezado Authorization crea un pedido de invitado. Si se envía un token, " +
           "debe ser válido y el usuario se toma de la sesión. Máximo cinco unidades por código, " +
           "incluidas líneas repetidas. Se aplican precios y stock del catálogo y $6.767 CLP " +
-          "por despacho. El retiro es gratuito. El pago es simulado.",
+          "por despacho. El retiro es gratuito. Pago: `simulado` (por defecto, se resuelve con " +
+          "`pagoSimulado`) o `webpay` (Transbank Webpay Plus en ambiente de integración, sin dinero " +
+          "real): el pedido queda con pago pendiente y la respuesta trae `pago.url` y `pago.token`; " +
+          "el navegador envía `token_ws` por POST a esa url y Webpay lo devuelve a " +
+          "`/api/v1/pagos/webpay/retorno`.",
         security: [{ bearerAuth: [] }, {}],
         requestBody: json(ref("PedidoEntrada"), {
           items: [{ codigo: "GA001", cantidad: 2 }],
@@ -540,6 +570,9 @@ module.exports = {
           401: respuestas[401],
           404: error("Producto inexistente o inactivo", { error: "Producto no disponible" }),
           409: errorPedido409,
+          502: error("No se pudo iniciar el pago con Webpay (el pedido no se crea)", {
+            error: "No fue posible iniciar el pago con Webpay, inténtalo nuevamente",
+          }),
         },
       },
       get: {
@@ -576,7 +609,8 @@ module.exports = {
           "Administrador o Vendedor. Para un despacho, el pedido pasa de En preparación a Despachado " +
           "y luego a Entregado. Para un retiro, pasa directamente de En preparación a Entregado. " +
           "Los pedidos Cancelados y Entregados son terminales. Cada cambio queda en `historial`; " +
-          "al pasar a Despachado se genera el número de `seguimiento`.",
+          "al pasar a Despachado se genera el número de `seguimiento`. Un pedido con el pago " +
+          "pendiente o rechazado no se despacha ni se entrega (409).",
         security: [{ bearerAuth: [] }],
         requestBody: json(
           {
@@ -592,7 +626,7 @@ module.exports = {
           401: respuestas[401],
           403: respuestas[403],
           404: errorPedido404,
-          409: error("Transición no permitida", { error: "El pedido no puede pasar a ese estado" }),
+          409: error("Transición no permitida o pago no aprobado", { error: "El pedido no puede pasar a ese estado" }),
         },
       },
       delete: {
@@ -612,6 +646,26 @@ module.exports = {
           409: error("El pedido no está En preparación", {
             error: "Solo se pueden cancelar pedidos En preparación",
           }),
+        },
+      },
+    },
+    "/api/v1/pagos/webpay/retorno": {
+      get: {
+        tags: ["Pedidos"],
+        summary: "Retorno de Webpay (lo usa Transbank, no se llama a mano)",
+        description:
+          "Webpay redirige aquí al comprador, por GET o POST. Con `token_ws` la API confirma el pago " +
+          "con Transbank (commit); si se aprueba y el monto coincide queda `aprobado`, si no `rechazado` " +
+          "y el pedido se cancela devolviendo el stock. Con `TBK_TOKEN` (el comprador anuló) el pago " +
+          "se rechaza y el pedido se cancela. Siempre responde 303 hacia " +
+          "`<frontend>/pago/resultado?pedido=<id>&estado=aprobado|rechazado|pendiente`.",
+        parameters: [
+          { name: "token_ws", in: "query", required: false, schema: { type: "string" } },
+          { name: "TBK_TOKEN", in: "query", required: false, schema: { type: "string" } },
+          { name: "TBK_ORDEN_COMPRA", in: "query", required: false, schema: { type: "string" } },
+        ],
+        responses: {
+          303: { description: "Redirección a la página de resultado del frontend" },
         },
       },
     },
@@ -928,7 +982,13 @@ module.exports = {
           },
           cliente: ref("ContactoPedido"),
           entrega: ref("EntregaPedido"),
-          pagoSimulado: { type: "string", enum: ["aprobado", "rechazado"], default: "aprobado" },
+          metodoPago: { type: "string", enum: ["simulado", "webpay"], default: "simulado" },
+          pagoSimulado: {
+            type: "string",
+            enum: ["aprobado", "rechazado"],
+            default: "aprobado",
+            description: "Solo con metodoPago simulado",
+          },
         },
       },
       Pedido: {
@@ -965,6 +1025,15 @@ module.exports = {
             description: "Número de seguimiento del despacho; se genera al pasar a Despachado. Null en retiros.",
             example: "SV000012-4F9A",
           },
+          pago: {
+            type: "object",
+            properties: {
+              metodo: { type: "string", enum: ["simulado", "webpay"] },
+              estado: { type: "string", enum: ["pendiente", "aprobado", "rechazado"] },
+              url: { type: "string", description: "Solo al crear un pedido con Webpay: página de pago" },
+              token: { type: "string", description: "Solo al crear un pedido con Webpay: se envía como token_ws" },
+            },
+          },
           historial: {
             type: "array",
             description: "Cambios de estado, del más antiguo al más reciente",
@@ -999,6 +1068,13 @@ module.exports = {
         properties: {
           correo: { type: "string", format: "email" },
           contrasena: { type: "string" },
+        },
+      },
+      GoogleLoginRequest: {
+        type: "object",
+        required: ["credential"],
+        properties: {
+          credential: { type: "string", description: "ID token (JWT) firmado por Google" },
         },
       },
       UsuarioResumen: {

@@ -1,4 +1,5 @@
 const bcrypt = require("bcryptjs");
+const { OAuth2Client } = require("google-auth-library");
 const usuarios = require("../repositories/usuario.repository");
 const { firmarToken } = require("../security/jwt");
 const { errorHttp } = require("../utils/errores");
@@ -23,6 +24,11 @@ async function iniciarSesion(cuerpo = {}) {
   if (!usuario || !coincide || !usuario.activo)
     throw errorHttp(401, "Correo o contraseña incorrectos");
 
+  return respuestaSesion(usuario);
+}
+
+// Misma respuesta para el login con contraseña y con Google
+function respuestaSesion(usuario) {
   return {
     accessToken: firmarToken(usuario),
     tokenType: "Bearer",
@@ -35,6 +41,46 @@ async function iniciarSesion(cuerpo = {}) {
       rol: usuario.rol,
     },
   };
+}
+
+let clienteGoogle;
+
+// "Continuar con Google": el frontend manda el ID token (credential) que entregó Google.
+// La librería revisa firma, emisor, vencimiento y que el token sea para nuestro ID de cliente.
+// Se busca la cuenta por el correo verificado: si existe inicia sesión; si no, responde 404 con
+// nombre, apellido y correo para que el frontend complete el registro.
+async function iniciarSesionGoogle(cuerpo = {}) {
+  if (!config.googleClientId)
+    throw errorHttp(503, "El inicio de sesión con Google no está configurado");
+  const credencial = cuerpo?.credential;
+  if (typeof credencial !== "string" || !credencial)
+    throw errorHttp(400, "Falta la credencial de Google");
+
+  clienteGoogle ??= new OAuth2Client();
+  let datos;
+  try {
+    const ticket = await clienteGoogle.verifyIdToken({
+      idToken: credencial,
+      audience: config.googleClientId,
+    });
+    datos = ticket.getPayload();
+  } catch {
+    throw errorHttp(401, "No se pudo verificar la cuenta de Google");
+  }
+  if (!datos?.email || !datos.email_verified)
+    throw errorHttp(401, "Google no confirmó el correo de esta cuenta");
+
+  const correo = datos.email.toLowerCase();
+  const usuario = await usuarios.buscarPorCorreo(correo);
+  if (!usuario)
+    throw errorHttp(404, "No hay una cuenta con ese correo: completa tu registro", {
+      nombre: datos.given_name ?? "",
+      apellido: datos.family_name ?? "",
+      correo,
+    });
+  if (!usuario.activo) throw errorHttp(401, "Tu cuenta está desactivada");
+
+  return respuestaSesion(usuario);
 }
 
 async function registrarUsuario(cuerpo = {}, rol = "Cliente") {
@@ -84,4 +130,4 @@ async function registrarUsuario(cuerpo = {}, rol = "Cliente") {
   }
 }
 
-module.exports = { iniciarSesion, registrarUsuario, HASH_FALSO };
+module.exports = { iniciarSesion, iniciarSesionGoogle, registrarUsuario, HASH_FALSO };

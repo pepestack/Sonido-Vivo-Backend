@@ -1,4 +1,5 @@
 const pedidos = require("../repositories/pedido.repository");
+const webpay = require("./webpay.service");
 const { parsearId } = require("../utils/validaciones");
 const { errorHttp } = require("../utils/errores");
 
@@ -12,6 +13,7 @@ const ESTADOS = {
   entregado: "Entregado",
   cancelado: "Cancelado",
 };
+const METODOS_PAGO = ["simulado", "webpay"];
 const ESTADOS_ACTUALIZABLES = new Map([
   ["Despachado", "enviado"],
   ["Entregado", "entregado"],
@@ -77,10 +79,16 @@ async function crear(cuerpo, usuarioId = null) {
   const cantidades = leerItems(cuerpo.items);
   const cliente = leerContacto(cuerpo.cliente);
   const entrega = leerEntrega(cuerpo.entrega);
-  const pago = cuerpo.pagoSimulado === undefined ? "aprobado" : cuerpo.pagoSimulado;
-  if (pago !== "aprobado" && pago !== "rechazado")
-    throw errorHttp(400, "El resultado del pago simulado debe ser aprobado o rechazado");
-  if (pago === "rechazado") throw errorHttp(409, "El pago simulado fue rechazado");
+  const metodoPago = cuerpo.metodoPago ?? "simulado";
+  if (!METODOS_PAGO.includes(metodoPago))
+    throw errorHttp(400, "El método de pago debe ser simulado o webpay", { metodoPago: "Método no válido" });
+  // el pago simulado se resuelve aquí; el de Webpay queda pendiente hasta que el comprador vuelve
+  if (metodoPago === "simulado") {
+    const pago = cuerpo.pagoSimulado === undefined ? "aprobado" : cuerpo.pagoSimulado;
+    if (pago !== "aprobado" && pago !== "rechazado")
+      throw errorHttp(400, "El resultado del pago simulado debe ser aprobado o rechazado");
+    if (pago === "rechazado") throw errorHttp(409, "El pago simulado fue rechazado");
+  }
 
   return pedidos.enTransaccion(async (db) => {
     const codigos = [...cantidades.keys()];
@@ -97,7 +105,15 @@ async function crear(cuerpo, usuarioId = null) {
     const despacho = entrega.tipo === "despacho" ? COSTO_DESPACHO : 0;
     const total = subtotal + despacho;
     if (total > MAX_INT) throw errorHttp(400, "El total supera el monto máximo admitido");
-    return presentar(await pedidos.crear(db, { usuarioId, cliente, entrega, subtotal, despacho, total }, items));
+    const pedido = presentar(
+      await pedidos.crear(db, { usuarioId, cliente, entrega, subtotal, despacho, total, metodoPago }, items),
+    );
+    if (metodoPago !== "webpay") return pedido;
+
+    // Dentro de la transacción: si Transbank falla, el pedido y la reserva de stock se deshacen
+    const { token, url } = await webpay.crearTransaccion(pedido);
+    await pedidos.guardarTokenPago(db, pedido.id, token);
+    return { ...pedido, pago: { ...pedido.pago, url, token } };
   });
 }
 
@@ -127,6 +143,9 @@ async function actualizar(id, cuerpo, usuarioId = null) {
       : (pedido.estado === "enviado" ? "entregado" : null);
     if (estado !== siguiente)
       throw errorHttp(409, "El pedido no puede pasar a ese estado");
+    // un pedido de Webpay solo se despacha o entrega con el pago aprobado (sí se puede cancelar)
+    if (pedido.pago_estado !== "aprobado")
+      throw errorHttp(409, "El pedido aún no tiene el pago aprobado");
 
     return presentar(await pedidos.actualizarEstado(db, idValido, estado, usuarioId));
   });
