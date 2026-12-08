@@ -153,7 +153,11 @@ module.exports = {
   servers: [{ url: config.urlApi, description: "Servidor actual" }],
   tags: [
     { name: "Autenticación", description: "Inicio de sesión y registro" },
-    { name: "Usuarios", description: "CRUD de usuarios (solo Administrador)" },
+    {
+      name: "Usuarios",
+      description:
+        "CRUD de usuarios (solo Administrador). /usuarios/me: perfil propio, para cualquier rol.",
+    },
     {
       name: "Productos",
       description:
@@ -262,6 +266,34 @@ module.exports = {
           401: respuestas[401],
           403: respuestas[403],
           409: respuestas[409],
+        },
+      },
+    },
+    "/api/v1/usuarios/me": {
+      get: {
+        tags: ["Usuarios"],
+        summary: "Obtiene el perfil de quien tiene la sesión (cualquier rol)",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: ok("Perfil propio", ref("Usuario")),
+          401: respuestas[401],
+        },
+      },
+      put: {
+        tags: ["Usuarios"],
+        summary: "Modifica los datos personales de quien tiene la sesión (cualquier rol)",
+        description:
+          "Se envían todos los datos personales. El rol, `activo`, el RUN y la contraseña " +
+          "no se modifican aunque vengan en el cuerpo: un usuario no puede cambiar su propio rol.",
+        security: [{ bearerAuth: [] }],
+        requestBody: json(ref("DatosUsuario"), ejemploUsuario),
+        responses: {
+          200: ok("Perfil actualizado", ref("Usuario")),
+          400: respuestas[400],
+          401: respuestas[401],
+          409: error("El correo ya pertenece a otra cuenta", {
+            error: "El correo ya está registrado",
+          }),
         },
       },
     },
