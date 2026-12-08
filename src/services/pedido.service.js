@@ -143,4 +143,4 @@ async function cancelar(id, usuarioId = null) {
   });
 }
 
-module.exports = { crear, listar, obtener, actualizar, cancelar };
+module.exports = { crear, listar, obtener, actualizar, cancelar, ESTADOS };

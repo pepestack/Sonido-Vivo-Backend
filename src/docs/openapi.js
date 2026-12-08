@@ -176,6 +176,10 @@ module.exports = {
       description: "Compra como invitado o con sesión, consulta del historial y gestión de estados.",
     },
     {
+      name: "Reportes",
+      description: "Ventas por período, calculadas en el servidor (Administrador y Vendedor).",
+    },
+    {
       name: "KaijuApp",
       description:
         "Usuarios de KaijuApp (DSY1105). Usa un token de `POST /api/v1/kaiju/auth/login`: " +
@@ -611,6 +615,44 @@ module.exports = {
         },
       },
     },
+    "/api/v1/reportes/ventas": {
+      get: {
+        tags: ["Reportes"],
+        summary: "Resumen de ventas de un período",
+        description:
+          "Administrador y Vendedor. Fechas AAAA-MM-DD en hora de Chile, ambas incluidas; " +
+          "un pedido cuenta para el día en que se hizo. Sin fechas: los últimos 30 días. " +
+          "Solo con desde: hasta hoy. Solo con hasta: los 30 días que terminan ese día. " +
+          "Máximo 366 días. Los pedidos cancelados cuentan en pedidos y porEstado, " +
+          "pero no en el total vendido, las unidades, los más vendidos ni las ventas por día.",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: "desde",
+            in: "query",
+            required: false,
+            schema: { type: "string", format: "date" },
+            example: "2026-11-01",
+          },
+          {
+            name: "hasta",
+            in: "query",
+            required: false,
+            schema: { type: "string", format: "date" },
+            example: "2026-11-30",
+          },
+        ],
+        responses: {
+          200: ok("Reporte del período", ref("ReporteVentas")),
+          400: error("Fecha inválida, desde posterior a hasta o rango de más de 366 días", {
+            error: "Revisa el rango de fechas",
+            detalles: { desde: "La fecha desde no puede ser posterior a hasta" },
+          }),
+          401: respuestas[401],
+          403: respuestas[403],
+        },
+      },
+    },
     "/api/v1/kaiju/auth/login": {
       post: {
         tags: ["KaijuApp"],
@@ -790,6 +832,53 @@ module.exports = {
             description:
               "Solo en PUT y obligatorio: el actualizadoEn recibido al leer el producto. " +
               "Si el producto cambió desde entonces (otra edición o una venta) responde 409.",
+          },
+        },
+      },
+      ReporteVentas: {
+        type: "object",
+        properties: {
+          desde: { type: "string", format: "date", example: "2026-11-01" },
+          hasta: { type: "string", format: "date", example: "2026-11-30" },
+          resumen: {
+            type: "object",
+            properties: {
+              pedidos: { type: "integer", description: "Todos los pedidos del período, también los cancelados" },
+              pedidosVigentes: { type: "integer", description: "Pedidos no cancelados" },
+              totalVendido: { type: "integer", description: "Suma del total de los pedidos no cancelados (CLP)" },
+              ticketPromedio: { type: "integer", description: "totalVendido / pedidosVigentes, redondeado" },
+              unidadesVendidas: { type: "integer" },
+            },
+          },
+          porEstado: {
+            type: "object",
+            additionalProperties: { type: "integer" },
+            example: { "En preparación": 2, Confirmado: 0, Despachado: 1, Entregado: 4, Cancelado: 1 },
+          },
+          masVendidos: {
+            type: "array",
+            description: "Los 5 productos con más unidades vendidas",
+            items: {
+              type: "object",
+              properties: {
+                codigo: { type: "string" },
+                nombre: { type: "string" },
+                unidades: { type: "integer" },
+                monto: { type: "integer", description: "Unidades por el precio cobrado (CLP)" },
+              },
+            },
+          },
+          ventasPorDia: {
+            type: "array",
+            description: "Un registro por cada día del período, también los días sin ventas",
+            items: {
+              type: "object",
+              properties: {
+                fecha: { type: "string", format: "date" },
+                pedidos: { type: "integer" },
+                total: { type: "integer" },
+              },
+            },
           },
         },
       },
