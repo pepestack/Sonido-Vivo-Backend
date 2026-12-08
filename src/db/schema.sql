@@ -110,6 +110,36 @@ ALTER TABLE pedido_items
   ADD COLUMN IF NOT EXISTS nombre_producto VARCHAR(100),
   ADD COLUMN IF NOT EXISTS codigo_producto VARCHAR(10);
 
+-- Número de seguimiento del despacho. Se genera al pasar a "enviado" (Despachado);
+-- los retiros en tienda no tienen.
+ALTER TABLE pedidos
+  ADD COLUMN IF NOT EXISTS seguimiento VARCHAR(20) UNIQUE;
+
+-- Historial de estados: una fila por cada cambio. usuario_id es quien hizo el cambio
+-- (null = compra como invitado o pedidos anteriores a este historial).
+CREATE TABLE IF NOT EXISTS pedido_estados (
+  id         SERIAL PRIMARY KEY,
+  pedido_id  INTEGER     NOT NULL REFERENCES pedidos (id) ON DELETE CASCADE,
+  estado     VARCHAR(20) NOT NULL
+             CHECK (estado IN ('pendiente', 'confirmado', 'enviado', 'entregado', 'cancelado')),
+  usuario_id INTEGER     REFERENCES usuarios (id),
+  creado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS pedido_estados_pedido_id_idx ON pedido_estados (pedido_id);
+
+-- Pedidos creados antes del historial: se registra su creación y, si ya cambió,
+-- su estado actual con la fecha del último cambio. Solo para los que no tienen historial.
+INSERT INTO pedido_estados (pedido_id, estado, creado_en)
+SELECT p.id, cambio.estado, cambio.fecha
+FROM pedidos p
+CROSS JOIN LATERAL (
+  VALUES (1, 'pendiente', p.creado_en), (2, p.estado, p.actualizado_en)
+) AS cambio (orden, estado, fecha)
+WHERE NOT EXISTS (SELECT 1 FROM pedido_estados e WHERE e.pedido_id = p.id)
+  AND (cambio.orden = 1 OR p.estado <> 'pendiente')
+ORDER BY p.id, cambio.orden;
+
 -- ===== KaijuApp (DSY1105) =====
 -- Usuarios de KaijuApp, separados de los de Sonido Vivo (otros roles y otros datos).
 CREATE TABLE IF NOT EXISTS kaiju_roles (

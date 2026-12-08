@@ -552,7 +552,8 @@ module.exports = {
         description:
           "Administrador o Vendedor. Para un despacho, el pedido pasa de En preparación a Despachado " +
           "y luego a Entregado. Para un retiro, pasa directamente de En preparación a Entregado. " +
-          "Los pedidos Cancelados y Entregados son terminales.",
+          "Los pedidos Cancelados y Entregados son terminales. Cada cambio queda en `historial`; " +
+          "al pasar a Despachado se genera el número de `seguimiento`.",
         security: [{ bearerAuth: [] }],
         requestBody: json(
           {
@@ -837,6 +838,26 @@ module.exports = {
                 nombre: { type: "string" },
                 precio: dinero,
                 cantidad: { type: "integer", minimum: 1 },
+              },
+            },
+          },
+          seguimiento: {
+            type: "string",
+            nullable: true,
+            description: "Número de seguimiento del despacho; se genera al pasar a Despachado. Null en retiros.",
+            example: "SV000012-4F9A",
+          },
+          historial: {
+            type: "array",
+            description: "Cambios de estado, del más antiguo al más reciente",
+            items: {
+              type: "object",
+              properties: {
+                estado: {
+                  type: "string",
+                  enum: ["En preparación", "Confirmado", "Despachado", "Entregado", "Cancelado"],
+                },
+                fecha: { type: "string", format: "date-time" },
               },
             },
           },
